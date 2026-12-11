@@ -1,0 +1,86 @@
+{
+ "type": "FeatureCollection",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:EPSG::4258"
+  }
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": 1,
+    "verb_art": 11,
+    "v_a_sonst": null,
+    "lae_kabel": 150.11,
+    "anzahl_f_a": 144,
+    "f_a_reserv": 48,
+    "zustand": 1
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      9.5,
+      51.0
+     ],
+     [
+      9.502,
+      51.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": 2,
+    "verb_art": 5,
+    "v_a_sonst": null,
+    "lae_kabel": 121.25,
+    "anzahl_f_a": 6,
+    "f_a_reserv": 2,
+    "zustand": 1
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      9.502,
+      51.0
+     ],
+     [
+      9.502,
+      51.001
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": 3,
+    "verb_art": 5,
+    "v_a_sonst": null,
+    "lae_kabel": 80.05,
+    "anzahl_f_a": 6,
+    "f_a_reserv": 2,
+    "zustand": 1
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      9.502,
+      51.001
+     ],
+     [
+      9.503,
+      51.001
+     ]
+    ]
+   }
+  }
+ ]
+}
