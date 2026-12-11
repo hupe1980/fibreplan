@@ -1,4 +1,5 @@
-"""Writes the invented test plans in tests/data: a small network that meets edition 5.1 in phase 4.
+"""Writes the invented test plans in tests/data: a small network that meets edition 5.1 in phase 4, and the same
+network for edition 6.0 (GeoJSON in WGS84, with the auxiliary tables).
 
 Run with `python3 -I tools/make_test_plans.py`. Only the standard library is used. Every place, name and number is
 invented.
@@ -194,6 +195,93 @@ def geojson():
     }
 
 
+def feature_collection(rows, geometry=None):
+    """rows: dicts of properties; geometry: a function of the row index, or None for a table."""
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "properties": row, "geometry": geometry(i) if geometry else None}
+            for i, row in enumerate(rows)
+        ],
+    }
+
+
+def point(c):
+    return {"type": "Point", "coordinates": list(c)}
+
+
+def line(*cs):
+    return {"type": "LineString", "coordinates": [list(c) for c in cs]}
+
+
+def plan_6_0():
+    """The 5.1 network as edition 6.0 asks for it. RFC 7946: no crs member, WGS84."""
+    lines = [(A, B), (B, C), (C, D)]
+    area = [
+        {"uuid": "a1", "stra_name": "Lindenweg", "nr": 3, "nr_zusatz": None, "plz": "99999", "ortsname": "Musterdorf",
+         "untervers": 1, "ausb_firma": "Beispielnetz GmbH"},
+        {"uuid": "a2", "stra_name": "Lindenweg", "nr": 5, "nr_zusatz": "a", "plz": "99999", "ortsname": "Musterdorf",
+         "untervers": 1, "ausb_firma": "Beispielnetz GmbH"},
+    ]
+    sites = [A, B, B, C, D]
+    facilities = [
+        {"b_n_id": f"BN-{i + 1}", "art": art, "kollokatio": 0, "art_sonst": None, "zustand": 1, "lagegenau": 2,
+         "zug_punkt": 0, "resi_rel": 0, "bezeichner": name, "uuid": uuid}
+        for i, (art, name, uuid) in enumerate(
+            [(12, "PoP_001", None), (30, "KVz_001", None), (14, "GfVt_001", None), (16, "HUEP_001", "a1"),
+             (16, "HUEP_002", "a2")]
+        )
+    ]
+    links = [{"bn_id_auf": up, "bn_id_an": down} for up, down in (("BN-1", "BN-3"), ("BN-3", "BN-4"), ("BN-3", "BN-5"))]
+    resilient = [{"b_n_id": "BN-1", "zugangspunkt": 0, "resi_art": 1, "resi_sonst": None, "ers_strom": 1,
+                  "temp_uebg": 0, "wh_punkt": 0, "phy_schutz": 1}]
+    users = [
+        {"endv_id": "E-1", "b_n_id": "BN-4", "status": 3, "endkunde": 1, "uuid": "a1", "lr_id": "LR-2"},
+        {"endv_id": "E-2", "b_n_id": "BN-5", "status": 3, "endkunde": 2, "uuid": "a2", "lr_id": "LR-3"},
+    ]
+    trenches = [
+        {"abschn_id": f"T-{i + 1}", "trassenb": 11 if i == 0 else 12, "verfahren": 1, "verf_sonst": None,
+         "mitverleg": 0, "mitver_art": None}
+        for i in range(3)
+    ]
+    ducts = [
+        {"lr_id": "LR-1", "lr_art": 11, "lr_sonst": None, "lr_anzahl": 12, "anzahl": 1, "lr_reserv": 4, "zustand": 2,
+         "b_n_id": "BN-1"},
+        {"lr_id": "LR-2", "lr_art": 5, "lr_sonst": None, "lr_anzahl": None, "anzahl": 1, "lr_reserv": None,
+         "zustand": 2, "b_n_id": "BN-3"},
+        {"lr_id": "LR-3", "lr_art": 5, "lr_sonst": None, "lr_anzahl": None, "anzahl": 1, "lr_reserv": None,
+         "zustand": 2, "b_n_id": "BN-4"},
+    ]
+    connections = [
+        {"verb_id": f"V-{i + 1}", "verb_art": art, "v_a_sonst": None,
+         "lae_kabel": round(line_length(*lines[i]) + 10, 2), "anzahl_f_a": fibres, "f_a_reserv": spare, "zustand": 1}
+        for i, (art, fibres, spare) in enumerate([(11, 144, 48), (5, 6, 2), (5, 6, 2)])
+    ]
+    shared = [{"mitv_id": "M-1", "abschn_id": "T-2", "lr_art_mit": 5, "lr_sonst_m": None, "lr_anz_mit": None,
+               "lae_mit": round(line_length(B, C) + 5, 2), "e_fname": "Stadtwerke Musterdorf"}]
+    resilience = [{"b_n_id": "BN-1", "endv_id": "E-1", "redund_ver": 1, "redund_typ": 1, "anzahl_f_a": 12}]
+    on_line = lambda i: line(*lines[i])  # noqa: E731
+    layers = {
+        "4.1 Projektgebiet nach Vergabeverfahren": feature_collection(area, lambda i: point([C, D][i])),
+        "4.2 Bauten und Netztechnik": feature_collection(facilities, lambda i: point(sites[i])),
+        "4.3 Hilfstabelle Bauten_Netztechnik": feature_collection(links),
+        "4.4 Resiliente Bauten und Netztechnik": feature_collection(resilient, lambda i: point(A)),
+        "4.5 Endverbraucher": feature_collection(users, lambda i: point([C, D][i])),
+        "4.6 Trassenbau": feature_collection(trenches, on_line),
+        "4.7 Hilfstabelle Trasse_Verbindung": feature_collection([]),
+        "4.8 Hilfstabelle Trasse_Leerrohr": feature_collection(
+            [{"abschn_id": f"T-{i + 1}", "lr_id": f"LR-{i + 1}"} for i in range(3)]),
+        "4.9 Leerrohre": feature_collection(ducts, on_line),
+        "4.10 Hilfstabelle Leerrohr_Leerrohr": feature_collection([]),
+        "4.11 Verbindungen": feature_collection(connections, on_line),
+        "4.12 Hilfstabelle Verbindung_Leerrohr": feature_collection(
+            [{"verb_id": f"V-{i + 1}", "lr_id": f"LR-{i + 1}"} for i in range(3)]),
+        "4.13 Mitverlegung": feature_collection(shared, lambda i: line(B, C)),
+        "4.14 Resilienz": feature_collection(resilience, lambda i: line(A, B)),
+    }
+    return [(f"{name}.geojson", json.dumps(fc, ensure_ascii=False).encode()) for name, fc in layers.items()]
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     write_zip(OUT / "plan.zip", files())
@@ -201,6 +289,7 @@ def main():
     incomplete = [(n, d) for n, d in files() if n != "3.2.2.1 Trassenbau.prj"]
     incomplete.append(("3.2.2.1 Trassenbau.cpg", b"UTF-8"))
     write_zip(OUT / "incomplete.zip", incomplete)
+    write_zip(OUT / "plan-6.0.zip", plan_6_0())
     (OUT / "3.2.2.3 Verbindungen.geojson").write_text(json.dumps(geojson(), indent=1, ensure_ascii=False) + "\n")
 
 

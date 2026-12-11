@@ -1,0 +1,17 @@
+[package]
+name = "fibreplan-web"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.88"
+description = "The fibreplan checker as WebAssembly for the documentation site: no imports, nothing leaves the browser"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fibreplan = { path = ".." }
+
+[lints.rust]
+missing_docs = "warn"

@@ -7,72 +7,84 @@
 Check network plans for the German federal broadband funding before you submit them.
 
 Every project funded under the Gigabit programme documents its network as GIS data, following the
-[GIS-Nebenbestimmungen](https://gigabit-projekttraeger.de/): the addresses of the project area, the buildings and
-network equipment, the end users, and the trenches, ducts and connections between them. The data go in four times, from
-the market survey to the final report, and each time more fields are required. fibreplan reads such a plan and tells
-you what does not fit, in the terms of the GIS-Nebenbestimmungen.
+GIS-Nebenbestimmungen: the addresses of the project area, the buildings and network equipment, the end users, and the
+trenches, ducts and connections between them. fibreplan reads such a plan and tells you what does not fit, in the terms
+of the GIS-Nebenbestimmungen, for **edition 5.1** (2023) and **edition 6.0** (30.11.2026).
+
+**[Check a plan in the browser](https://hupe1980.github.io/fibreplan/checker/)**: nothing is uploaded ·
+**[Documentation](https://hupe1980.github.io/fibreplan/docs/)**
+
+## Command line
+
+```sh
+cargo install fibreplan
+fibreplan --edition 6.0 --phase 4 netzplan.zip
+```
+
+```text
+GIS-NB 6.0, Phase 4 (Verwendungsnachweis): 2 Fehler, 1 Hinweis
+Fehler in 4.11 Verbindungen, v_a_sonst: bei verb_art 99 (Sonstige) ist anzugeben, worum es sich handelt – Objekt 2 (id V-2)
+Fehler in 4.12 Hilfstabelle Verbindung_Leerrohr, lr_id: lr_id LR-9: kein Leerrohr mit dieser lr_id – Objekt 3
+Hinweis in 4.11 Verbindungen, lae_kabel: 100 m, kürzer als die Linie mit 140.4 m – Objekt 1 (id V-1)
+```
+
+The edition is required: the funding decision names it. `--json` writes the report as JSON, `--before` compares with
+the previous submission. The exit status is 0 without errors, 1 with errors, 2 for a usage error or an unreadable file,
+so a plan can be checked in CI.
+
+## Library
 
 ```sh
 cargo add fibreplan
 ```
 
 ```rust,no_run
-use fibreplan::{Phase, Plan, check};
+use fibreplan::{Edition, Phase, Plan, check};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let plan = Plan::from_zip(&std::fs::read("netzplan.zip")?)?;
-    let report = check(&plan, Phase::InterimReport);
-    print!("{report}");
-    // Phase 3 (Zwischennachweis): 1 Fehler, 1 Hinweise
-    // Fehler in 3.2.2.3 Verbindungen, lae_kabel: 100 m, kürzer als die Linie mit 140.4 m – Objekt 1 (id 1)
-    // Hinweis in 3.2.1.1 Bauten und Netztechnik, bezeichner: Pflichtfeld leer: nur in Ausnahmefällen zulässig – Objekt 5 (id 5)
+    let report = check(&plan, Edition::V6_0, Phase::FinalReport);
+    print!("{report}"); // German, errors first
+    let json = report.to_json();
     Ok(())
 }
 ```
 
-The [example](https://github.com/hupe1980/fibreplan/blob/main/examples/check.rs) is a small command line tool:
-
-```sh
-cargo run --example check -- 3 netzplan.zip --before planung.zip
-```
-
 ## What it checks
 
-| | |
-|---|---|
-| Files | all four parts of each Shapefile, no other files in the archive, at most 200 MByte |
-| Coordinates | ETRS89 in degrees (EPSG:4258), positions inside Germany |
-| Layers | the layers the phase requires, each recognised by its fields or its name |
-| Fields | the fields the phase requires, their types and allowed values, the explanation that goes with "Sonstige" |
-| Ids | unique per layer; `id_netze` and `id_tech` point to existing network equipment, `id_tech` never in a circle |
-| Geometry | points in point layers, lines in line layers, no line of a single point |
-| Lengths | `lae_kabel` not shorter than the line drawn, `lae_lr` not shorter than the line times `anzahl` |
-| Reserves | `lr_reserv` and `f_a_reserv` not larger than what is there |
-| Coherence | line ends at a point of Bauten und Netztechnik or another line, a housing at each network distributor |
-| Phases | ids of the previous submission that are gone, with `compare` |
+| | 5.1 | 6.0 |
+|---|---|---|
+| Files | Shapefile (all four parts) or GeoJSON, nothing else, 200 MByte | GeoJSON only, 250 MByte |
+| Coordinates | ETRS89 (EPSG:4258) | WGS84 (EPSG:4326) |
+| Phases | 1 to 4 | 2 and 4; 1 and 3 are named as having no plan |
+| Layers | the eight layers the phase requires | nine layers and five auxiliary tables |
+| Fields | required per phase, types, allowed values, the explanation of *Sonstige*, conditional fields | the same |
+| References | `id_tech`, `id_netze`; feeding never in a circle | every auxiliary table, `b_n_id`, `lr_id`, `endv_id`, `abschn_id`; no cycles in 4.3 and 4.10 |
+| Geometry | points, lines, no line of one point, inside Germany | the same |
+| Lengths and reserves | `lae_kabel`, `lae_lr` × `anzahl`, `lr_reserv`, `f_a_reserv` | `lae_kabel`, `lae_mit`, reserves |
+| What reviewers ask | loose ends, a housing per distributor, several HÜP/ApL at one site, connections not along a duct | loose ends, several HÜP/ApL at one site, cables and ducts in no duct or trench, addresses outside the project area |
 
-Each finding is an **error**, when a rule of the GIS-Nebenbestimmungen is broken, or a **warning**, when the plan is
-allowed but reviewers commonly ask about it: a required field left empty, which is allowed only in exceptional cases,
-or a line that ends nowhere. The report never says a plan is accepted; that is for the authority to decide.
+A **Fehler** breaks a rule of the GIS-Nebenbestimmungen; a **Hinweis** is what reviewers commonly ask about. Every rule
+and its basis: [Rules](https://hupe1980.github.io/fibreplan/docs/rules/). The report never says a plan is accepted;
+the Projektträger decides.
 
 ## What you can rely on
 
-- **No I/O.** The library takes bytes, so it runs on a server, on the command line and in the browser through
-  WebAssembly.
-- **No C libraries.** Shapefile, dBASE and ZIP are read in Rust; two small dependencies.
-- **Damaged files are findings, not crashes.** A missing part or an unreadable layer is reported and the rest is still
-  checked.
-- **Lengths on the ellipsoid.** Lines are measured on GRS 80, which ETRS89 uses.
+- **Nothing leaves your computer.** The browser checker runs as WebAssembly that imports nothing; the page may connect
+  to no other server. The library does no I/O.
+- **No C.** ZIP, Shapefile, dBASE and GeoJSON are read in Rust; three dependencies, all pure Rust.
+- **Hostile files stay harmless.** An archive unpacks to at most 1 GiB, GeoJSON is streamed, every reader is fuzzed. A
+  damaged file is a finding or an error, never a panic.
+- **Lengths on the ellipsoid.** Lines are measured on GRS 80.
 
 ## What it leaves to you
 
-Converting coordinates, repairing geometry, following a connection from the PoP to each end user through the drawing,
-and writing the files.
+Converting coordinates, repairing geometry, following a connection from the PoP to each end user, the CSV of phase 1
+in 5.1, and the data of the digital construction supervision in 6.0.
 
 ## Status
 
-Early: the API can change before 1.0. It checks edition 5.1 of 3 April 2023. Edition 6.0 of November 2026, with
-GeoJSON only and further tables, is not yet supported. The tests use invented plans.
+The API can change before 1.0. The tests use invented plans; please never attach a real plan to an issue.
 
 ## License
 

@@ -1,0 +1,20 @@
+# fibreplan
+
+> fibreplan checks the network plans of German federally funded broadband projects (Gigabitförderung) against the GIS-Nebenbestimmungen, edition 5.1 (03.04.2023: Shapefile or GeoJSON, ETRS89 EPSG:4258, 200 MByte, phases 1–4, eight layers) and edition 6.0 (30.11.2026: GeoJSON only, WGS84 EPSG:4326, 250 MByte, plans in phases 2 and 4, nine layers and five geometryless auxiliary tables). It checks the layers required per phase, the required fields (Pflichtfelder), types and allowed values, conditional fields, ids and every reference between layers and auxiliary tables, reference cycles, geometry and coordinate system, lengths and reserves, and what reviewers ask about (loose line ends, connections not along a duct, several HÜP/ApL at one site). Findings are German, errors (Fehler, a rule of the text) before warnings (Hinweis, reviewer practice); a report never says a plan is accepted. A Rust library (no I/O, no C, builds for wasm32), a command line with JSON output and exit status 0/1/2, and a browser page that checks a plan with WebAssembly without uploading it. Licence: MIT OR Apache-2.0.
+
+## Docs
+
+- [Background](https://hupe1980.github.io/fibreplan/docs/background/): the funding phases, what a plan holds, a glossary of the German terms
+- [Getting started](https://hupe1980.github.io/fibreplan/docs/getting-started/): the browser checker, the command line, the Rust library, which edition and phase
+- [Editions](https://hupe1980.github.io/fibreplan/docs/editions/): the layers of 5.1 and 6.0, their fields, the phases each is required in, conditional fields
+- [Rules](https://hupe1980.github.io/fibreplan/docs/rules/): every rule, Fehler or Hinweis per edition, and its basis in the text or the authority's checklist
+- [Command line](https://hupe1980.github.io/fibreplan/docs/command-line/): options, exit status, JSON format, use in CI
+- [Security and privacy](https://hupe1980.github.io/fibreplan/docs/security/): hostile files, the page that sends nothing, section 2.6 of edition 6.0
+- [Checker](https://hupe1980.github.io/fibreplan/checker/): check a plan in the browser (German)
+- [Deutsch](https://hupe1980.github.io/fibreplan/de/): the landing page in German
+
+## Optional
+
+- [API reference](https://docs.rs/fibreplan)
+- [Source code](https://github.com/hupe1980/fibreplan)
+- [crates.io](https://crates.io/crates/fibreplan)

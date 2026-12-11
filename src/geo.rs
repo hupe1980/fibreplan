@@ -1,4 +1,5 @@
-//! Distances on the GRS 80 ellipsoid, which ETRS89 uses.
+//! Distances on the GRS 80 ellipsoid, which ETRS89 uses (WGS84 differs by less than a millimetre in length), and
+//! indexes for positions and lines near each other.
 
 use crate::plan::Coord;
 
@@ -76,6 +77,9 @@ pub(crate) struct Grid<T> {
 
 const CELL: f64 = 0.001;
 
+/// The most positions one look-up of [`Grid::near`] examines.
+const CANDIDATES: usize = 4096;
+
 fn cell(c: Coord) -> (i64, i64) {
     ((c.x / CELL).floor() as i64, (c.y / CELL).floor() as i64)
 }
@@ -90,14 +94,115 @@ impl<T> Grid<T> {
     }
 
     /// Everything within `metres` of `c`; `metres` must stay well below the cell width.
+    ///
+    /// At most [`CANDIDATES`] positions are looked at: a real plan never has that many within a hundred metres, and a
+    /// crafted one with a million points at one place stays linear.
     pub(crate) fn near(&self, c: Coord, metres: f64) -> impl Iterator<Item = &T> {
         let (cx, cy) = cell(c);
         (cx - 1..=cx + 1)
             .flat_map(move |x| (cy - 1..=cy + 1).map(move |y| (x, y)))
             .filter_map(|k| self.cells.get(&k))
             .flatten()
+            .take(CANDIDATES)
             .filter(move |(p, _)| distance(*p, c) <= metres)
             .map(|(_, v)| v)
+    }
+}
+
+/// Metres per degree of latitude, and of longitude at the equator, close enough for distances of a few metres.
+const METRES_PER_DEGREE_Y: f64 = 110_574.0;
+const METRES_PER_DEGREE_X: f64 = 111_320.0;
+
+/// A position in metres east and north of `origin`, on a plane: within 0.1 % over a hundred metres.
+fn local(origin: Coord, c: Coord) -> (f64, f64) {
+    let x = (c.x - origin.x) * METRES_PER_DEGREE_X * origin.y.to_radians().cos();
+    let y = (c.y - origin.y) * METRES_PER_DEGREE_Y;
+    (x, y)
+}
+
+/// The distance in metres from `p` to the segment `a`–`b`.
+pub(crate) fn to_segment(p: Coord, a: Coord, b: Coord) -> f64 {
+    let (ax, ay) = local(p, a);
+    let (bx, by) = local(p, b);
+    let (dx, dy) = (bx - ax, by - ay);
+    let squared = dx * dx + dy * dy;
+    let t = if squared == 0.0 { 0.0 } else { (-(ax * dx + ay * dy) / squared).clamp(0.0, 1.0) };
+    (ax + t * dx).hypot(ay + t * dy)
+}
+
+fn between(a: Coord, b: Coord, t: f64) -> Coord {
+    Coord { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}
+
+/// Line segments cut into pieces of at most [`PIECE`] metres, found through the same grid as [`Grid`].
+pub(crate) struct Segments {
+    cells: std::collections::HashMap<(i64, i64), Vec<usize>>,
+    pieces: Vec<(Coord, Coord)>,
+    budget: usize,
+}
+
+/// The longest piece in metres: shorter than a cell is wide, so a piece touches at most four cells.
+const PIECE: f64 = 50.0;
+/// The longest stretch one sample stands for, in metres.
+const SAMPLE: f64 = 10.0;
+
+impl Segments {
+    pub(crate) fn new(budget: usize) -> Segments {
+        Segments { cells: std::collections::HashMap::new(), pieces: Vec::new(), budget }
+    }
+
+    /// Adds a line; `false` once more pieces than the budget would be needed.
+    pub(crate) fn insert(&mut self, line: &[Coord]) -> bool {
+        for w in line.windows(2) {
+            let n = (distance(w[0], w[1]) / PIECE).ceil().max(1.0);
+            if n > (self.budget - self.pieces.len()) as f64 {
+                return false;
+            }
+            let n = n as usize;
+            for k in 0..n {
+                let (a, b) = (
+                    between(w[0], w[1], k as f64 / n as f64),
+                    between(w[0], w[1], (k + 1) as f64 / n as f64),
+                );
+                let index = self.pieces.len();
+                self.pieces.push((a, b));
+                let ((x0, y0), (x1, y1)) = (cell(a), cell(b));
+                for x in x0.min(x1)..=x0.max(x1) {
+                    for y in y0.min(y1)..=y0.max(y1) {
+                        self.cells.entry((x, y)).or_default().push(index);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The length of the segment `a`–`b` in metres, and how much of it lies farther than `metres` from every piece;
+    /// `None` once `work` (pieces measured against) runs out.
+    pub(crate) fn uncovered(&self, a: Coord, b: Coord, metres: f64, work: &mut usize) -> Option<(f64, f64)> {
+        let length = distance(a, b);
+        let n = (length / SAMPLE).ceil().max(1.0) as usize;
+        let mut off = 0.0;
+        for k in 0..n {
+            let p = between(a, b, (k as f64 + 0.5) / n as f64);
+            let (cx, cy) = cell(p);
+            let mut covered = false;
+            for i in (cx - 1..=cx + 1)
+                .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
+                .filter_map(|k| self.cells.get(&k))
+                .flatten()
+            {
+                *work = work.checked_sub(1)?;
+                if to_segment(p, self.pieces[*i].0, self.pieces[*i].1) <= metres {
+                    covered = true;
+                    break;
+                }
+            }
+            if !covered {
+                off += length / n as f64;
+            }
+        }
+        Some((length, off))
     }
 }
 
@@ -113,5 +218,24 @@ mod tests {
         // 0.001° east at 52° N: about 68.6 m.
         let d = distance(Coord { x: 13.0, y: 52.0 }, Coord { x: 13.001, y: 52.0 });
         assert!((d - 68.69).abs() < 0.1, "{d}");
+    }
+
+    #[test]
+    fn segments() {
+        let a = Coord { x: 9.5, y: 51.0 };
+        let b = Coord { x: 9.502, y: 51.0 };
+        // 3 m north of the middle of a 140 m segment.
+        let p = Coord { x: 9.501, y: 51.0 + 3.0 / METRES_PER_DEGREE_Y };
+        assert!((to_segment(p, a, b) - 3.0).abs() < 0.01);
+        let mut s = Segments::new(100);
+        assert!(s.insert(&[a, b]));
+        assert_eq!(s.pieces.len(), 3);
+        let (length, off) = s.uncovered(a, b, 5.0, &mut 1000).unwrap();
+        assert!(length > 139.0 && off == 0.0);
+        let shifted = |c: Coord| Coord { x: c.x, y: c.y + 20.0 / METRES_PER_DEGREE_Y };
+        let (_, off) = s.uncovered(shifted(a), shifted(b), 5.0, &mut 1000).unwrap();
+        assert!(s.uncovered(shifted(a), shifted(b), 5.0, &mut 3).is_none());
+        assert!((off - length).abs() < 0.5);
+        assert!(!Segments::new(2).insert(&[a, b]));
     }
 }

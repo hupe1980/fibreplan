@@ -1,0 +1,114 @@
+{#- The one page skeleton. Children override the head blocks; nothing else varies.
+    No web fonts and no external requests: the page is complete without the network, and its policy forbids
+    connections and form posts to any other origin, so a plan checked on the checker page cannot leave the browser.
+    Scripts come from this site only: copy buttons everywhere, the checker on its page. -#}
+{%- set_global page_lang = "en" -%}
+{%- if page and page.extra.lang %}{% set_global page_lang = page.extra.lang %}{% elif section and section.extra.lang %}{% set_global page_lang = section.extra.lang %}{% endif -%}
+{%- set_global alternates = [] -%}
+{%- if page and page.extra.alternates %}{% set_global alternates = page.extra.alternates %}{% elif section and section.extra.alternates %}{% set_global alternates = section.extra.alternates %}{% endif -%}
+{%- set_global landing = false -%}
+{%- if section and section.path == "/" %}{% set_global landing = true %}{% elif page and page.extra.landing %}{% set_global landing = true %}{% endif -%}
+<!DOCTYPE html>
+<html lang="{{ page_lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+
+{%- set_global page_title = config.extra.title_long -%}
+{%- set_global page_description = config.description -%}
+{%- set_global page_url = config.base_url ~ "/" -%}
+{%- if page and page.extra.landing %}{% set_global page_title = page.extra.search_title %}{% set_global page_description = page.description %}{% set_global page_url = page.permalink %}{% elif page %}{% set_global page_title = page.extra.search_title | default(value=page.title) ~ " · " ~ config.title %}{% set_global page_description = page.description | default(value=config.description) %}{% set_global page_url = page.permalink %}{% endif -%}
+{%- if section and section.path != "/" %}{% set_global page_title = section.title ~ " · " ~ config.title %}{% set_global page_description = section.description | default(value=config.description) %}{% set_global page_url = section.permalink %}{% endif %}
+
+<title>{% block title %}{{ page_title }}{% endblock %}</title>
+<meta name="description" content="{{ page_description }}">
+<link rel="canonical" href="{{ page_url }}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
+<meta name="author" content="{{ config.author }}">
+
+{#- What a shared link shows: most readers see this before they decide to open it. -#}
+<meta property="og:type" content="{% if landing or not page %}website{% else %}article{% endif %}">
+<meta property="og:site_name" content="{{ config.title }}">
+<meta property="og:title" content="{{ page_title }}">
+<meta property="og:description" content="{{ page_description }}">
+<meta property="og:url" content="{{ page_url }}">
+<meta property="og:image" content="{{ get_url(path='og.png') }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="fibreplan: broadband network plans checked against the GIS-Nebenbestimmungen">
+<meta property="og:locale" content="{% if page_lang == "de" %}de_DE{% else %}en_US{% endif %}">
+{%- for a in alternates %}
+<link rel="alternate" hreflang="{{ a.lang }}" href="{{ get_url(path=a.path) }}">
+{%- if a.lang == "en" %}
+<link rel="alternate" hreflang="x-default" href="{{ get_url(path=a.path) }}">
+{%- endif %}
+{%- endfor %}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ page_title }}">
+<meta name="twitter:description" content="{{ page_description }}">
+<meta name="twitter:image" content="{{ get_url(path='og.png') }}">
+
+<link rel="icon" href="{{ get_url(path='favicon.svg') }}" type="image/svg+xml">
+<link rel="sitemap" type="application/xml" href="{{ get_url(path='sitemap.xml') }}">
+<link rel="stylesheet" href="{{ get_url(path='css/main.css') }}">
+<link rel="stylesheet" href="{{ get_url(path='giallo-light.css') }}" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="{{ get_url(path='giallo-dark.css') }}" media="(prefers-color-scheme: dark)">
+
+{% block head_extra %}{% endblock %}
+{% block structured_data %}{% endblock %}
+</head>
+<body>
+<a class="skip" href="#main">{% if page_lang == "de" %}Zum Inhalt{% else %}Skip to content{% endif %}</a>
+
+<header class="site">
+  <div class="site-inner">
+    <a class="brand" href="{{ get_url(path='@/_index.md') }}" aria-label="fibreplan home">
+      <img src="{{ get_url(path='favicon.svg') }}" alt="" width="24" height="24">
+      <span>{{ config.extra.crate_name }}</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="{{ get_url(path='@/checker.md') }}"{% if current_path and "/checker/" in current_path %} aria-current="true"{% endif %}>{% if page_lang == "de" %}Netzplan prüfen{% else %}Checker{% endif %}</a>
+      <a href="{{ get_url(path='@/docs/_index.md') }}"{% if current_path and "/docs/" in current_path %} aria-current="true"{% endif %}>Docs</a>
+      <a href="{{ config.extra.docs_rs }}">API</a>
+      <a href="{{ config.extra.crates_io }}">crates.io</a>
+      <a href="{{ config.extra.repository }}">GitHub</a>
+      {% if page_lang == "de" %}<a href="{{ get_url(path='@/_index.md') }}" hreflang="en" lang="en">English</a>{% else %}<a href="{{ get_url(path='@/deutsch.md') }}" hreflang="de" lang="de">Deutsch</a>{% endif %}
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+{% block content %}{% endblock %}
+</main>
+
+<footer class="site">
+  <div class="site-inner footer-grid">
+    <div>
+      <p class="footer-brand"><strong>{{ config.extra.crate_name }}</strong></p>
+      {% if page_lang == "de" %}<p class="muted">Netzpläne geprüft nach den GIS-Nebenbestimmungen. {{ config.extra.license }}.<br>Kein Angebot des Bundes, des Projektträgers oder des Gigabitbüros. Ein Bericht ist keine Freigabe.</p>{% else %}<p class="muted">Network plans checked against the GIS-Nebenbestimmungen. {{ config.extra.license }}.<br>Not affiliated with the federal government, the Projektträger or the Gigabitbüro. A report is no approval.</p>{% endif %}
+    </div>
+    <nav aria-label="Documentation">
+      <h2>Docs</h2>
+      {% set docs = get_section(path="docs/_index.md") %}
+      {% for p in docs.pages %}<a href="{{ p.permalink }}">{{ p.title }}</a>{% endfor %}
+    </nav>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <a href="{{ config.extra.repository }}">Source code</a>
+      <a href="{{ config.extra.docs_rs }}">API reference</a>
+      <a href="{{ config.extra.crates_io }}">crates.io</a>
+      <a href="{{ config.extra.repository }}/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="{{ config.extra.repository }}/blob/main/SECURITY.md">Security</a>
+      <a href="{{ config.extra.repository }}/issues">Report an issue</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="{{ get_url(path='site.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

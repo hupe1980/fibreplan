@@ -1,0 +1,113 @@
++++
+title = "fibreplan"
+description = "Netzplan nach GIS-Nebenbestimmungen 5.1 und 6.0 prüfen: kostenlos, im Browser, ohne Upload. Pflichtfelder je Phase, Hilfstabellen, Referenzen, Geometrie."
+template = "index.html"
+path = "de"
+
+[extra]
+lang = "de"
+landing = true
+search_title = "Netzplan prüfen nach GIS-Nebenbestimmungen 5.1 und 6.0 – kostenlos, ohne Upload | fibreplan"
+alternates = [{ lang = "en", path = "@/_index.md" }, { lang = "de", path = "@/deutsch.md" }]
+software = "Prüft Netzpläne der Gigabitförderung nach den GIS-Nebenbestimmungen 5.1 und 6.0: Layer, Pflichtfelder je Phase, Werte, Referenzen und Hilfstabellen, Geometrie. Im Browser ohne Upload, auf der Kommandozeile oder als Rust-Bibliothek."
+eyebrow = "Kostenlos · Open Source · ohne Upload"
+h1 = "Netzplan prüfen,"
+h1_accent = "bevor der Projektträger es tut"
+lede = "fibreplan prüft die Shapefiles oder GeoJSON-Dateien eines geförderten Breitbandnetzes nach den GIS-Nebenbestimmungen 5.1 und 6.0, für die Phase, in der Sie einreichen. Jeder Befund nennt Layer, Feld und Objekte, in den Worten der GIS-NB."
+sample = "**Ein Bericht** nach Version 6.0, Phase 4."
+stats_label = "Auf einen Blick"
+steps_title = "In drei Schritten"
+features_title = "Warum fibreplan"
+docs_title = "Dokumentation (englisch)"
+faq_title = "Häufige Fragen"
+closing = "Befunde finden, bevor die Prüfung sie findet"
+cta = [
+  { label = "Netzplan jetzt prüfen", page = "@/checker.md" },
+  { label = "Kommandozeile", page = "@/docs/command-line.md" },
+  { label = "GitHub", url = "https://github.com/hupe1980/fibreplan" },
+]
+
+[[extra.stats]]
+value = "5.1 + 6.0"
+label = "beide geltenden Versionen, jede mit ihren Tabellen"
+
+[[extra.stats]]
+value = "35"
+label = "Regeln, jede mit ihrer Grundlage im Text"
+
+[[extra.stats]]
+value = "0 Bytes"
+label = "Ihres Netzplans verlassen den Browser"
+
+[[extra.stats]]
+value = "9 + 5"
+label = "Layer und Hilfstabellen der Version 6.0, jede Referenz aufgelöst"
+
+[[extra.steps]]
+title = "Version und Phase wählen"
+text = "Die Version nennt der Zuwendungsbescheid, die Phase ist der Verfahrensschritt."
+
+[[extra.steps]]
+title = "Netzplan ablegen"
+text = "Ein ZIP mit Shapefiles oder GeoJSON, oder die GeoJSON-Dateien selbst."
+
+[[extra.steps]]
+title = "Befunde beheben"
+text = "Fehler verletzen die GIS-NB, Hinweise nennen, wonach Prüfer fragen. Bericht als JSON speichern."
+
+[[extra.features]]
+title = "Die GIS-NB entscheiden"
+text = "Jeder Fehler beruht auf einem Abschnitt oder einer Tabelle der GIS-Nebenbestimmungen. Was Prüfer darüber hinaus fragen, ist ein Hinweis, nie ein Fehler."
+
+[[extra.features]]
+title = "Beide Versionen"
+text = "5.1 mit Shapefiles und vier Phasen. 6.0 mit GeoJSON in WGS84, fünf Hilfstabellen und ihren Referenzen; Phase 1 und 3 ohne Netzplan."
+
+[[extra.features]]
+title = "Kein Upload"
+text = "Geprüft wird mit WebAssembly in Ihrem Browser. Das Modul kann nichts senden, und die Seite darf keine Verbindung zu einem anderen Server aufbauen."
+
+[[extra.features]]
+title = "Befunde zum Weitergeben"
+text = "Auf Deutsch, in den Begriffen der GIS-NB (Pflichtfeld, Hilfstabelle, Leerrohr), mit Layer, Feld und Objekt-IDs. Ein Bericht sagt nie, dass ein Netzplan angenommen ist."
+
+[[extra.features]]
+title = "Robust gegen kaputte Dateien"
+text = "Archive werden höchstens auf 1 GiB entpackt, GeoJSON wird gestreamt, jeder Leser wird gefuzzt. Eine kaputte Datei ist ein Befund, kein Absturz."
+
+[[extra.features]]
+title = "Für Skripte und CI"
+text = "Eine Kommandozeile mit JSON-Ausgabe und Exit-Codes, dazu eine Rust-Bibliothek ohne eigenes I/O."
+
+[[extra.faq]]
+q = "Was sind die GIS-Nebenbestimmungen?"
+a = "Die Vorgaben für die Netzpläne von Breitbandprojekten der Gigabitförderung des Bundes. Sie legen die Layer eines Netzplans fest, die Pflichtfelder je Phase, die zulässigen Werte, das Dateiformat und das Koordinatenreferenzsystem. Version 5.1 stammt vom April 2023, Version 6.0 vom 30. November 2026."
+
+[[extra.faq]]
+q = "Welche Version gilt für mein Projekt?"
+a = "Die Version, die Ihr Zuwendungsbescheid nennt. Beide Versionen gelten über Jahre nebeneinander. fibreplan hat keine Voreinstellung: Sie wählen, und passt der Netzplan zur anderen Version, sagt der Bericht das als Erstes."
+
+[[extra.faq]]
+q = "Wird mein Netzplan hochgeladen?"
+a = "Nein. Geprüft wird mit WebAssembly in Ihrem Browser. Das Modul hat keinen Zugang zum Netz, und die Sicherheitsrichtlinie der Seite verbietet Verbindungen zu anderen Servern. Die Seite liegt auf GitHub Pages, das nur den Code ausliefert; wer auch das vermeiden muss (GIS-NB 6.0, 2.6), nutzt die Kommandozeile."
+
+[[extra.faq]]
+q = "Was unterscheidet einen Fehler von einem Hinweis?"
+a = "Ein Fehler verletzt den Text oder eine Tabelle: ein Pflichtfeld fehlt, ein Wert ist nicht zulässig, eine Referenz zeigt ins Leere. Ein Hinweis nennt, wonach Prüfer häufig fragen, etwa eine Linie, die ins Leere läuft, oder eine Verbindung ohne Leerrohr."
+
+[[extra.faq]]
+q = "Welche Phasen prüft fibreplan?"
+a = "Nach 5.1 alle vier: Markterkundung, Planung, Zwischennachweis, Verwendungsnachweis. Nach 6.0 die Phasen 2 und 4; in Phase 1 werden die Daten auf der Onlineplattform erfasst, in Phase 3 ersetzt die digitale Bauüberwachung (dBÜ) den Netzplan."
+
+[[extra.faq]]
+q = "Werden die Hilfstabellen der Version 6.0 geprüft?"
+a = "Ja. Jede Referenz in Bauten_Netztechnik, Trasse_Verbindung, Trasse_Leerrohr, Leerrohr_Leerrohr und Verbindung_Leerrohr muss auf eine vorhandene ID zeigen; Zyklen in Bauten_Netztechnik und Leerrohr_Leerrohr sind Fehler. Verbindungen ohne Leerrohr und Trasse sind Hinweise."
+
+[[extra.faq]]
+q = "Heißt ein Bericht ohne Fehler, dass der Netzplan angenommen wird?"
+a = "Nein. Das entscheidet der Projektträger. fibreplan prüft, was sich aus den Dateien prüfen lässt; ein sauberer Bericht lautet „0 Fehler, 0 Hinweise“ und nicht mehr."
+
+[[extra.faq]]
+q = "Ist fibreplan kostenlos?"
+a = "Ja, Open Source unter MIT oder Apache-2.0. fibreplan ist kein Angebot des Bundes oder des Projektträgers."
++++

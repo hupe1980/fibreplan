@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#14161a"/>
+  <rect x="80" y="86" width="96" height="96" rx="21" fill="#0f766e"/>
+  <g stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none">
+    <path d="M101 158 L128 113 L155 158 M128 113 V137 M101 158 H155"/>
+  </g>
+  <g fill="#fff"><circle cx="128" cy="113" r="9"/><circle cx="101" cy="158" r="8"/><circle cx="155" cy="158" r="8"/><circle cx="128" cy="137" r="6.5"/></g>
+  <text x="200" y="160" font-family="Helvetica, Arial, sans-serif" font-size="84" font-weight="700" fill="#fbfbfa">fibreplan</text>
+  <text x="80" y="300" font-family="Helvetica, Arial, sans-serif" font-size="52" font-weight="700" fill="#fbfbfa">Broadband network plans,</text>
+  <text x="80" y="368" font-family="Helvetica, Arial, sans-serif" font-size="52" font-weight="700" fill="#2dd4bf">checked against the GIS-Nebenbestimmungen</text>
+  <text x="80" y="470" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#b8bcc4">Editions 5.1 and 6.0 · every phase · German findings that cite the text</text>
+  <text x="80" y="520" font-family="Helvetica, Arial, sans-serif" font-size="32" fill="#b8bcc4">Rust library · command line · in the browser, nothing uploaded</text>
+</svg>

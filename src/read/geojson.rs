@@ -1,92 +1,489 @@
 //! GeoJSON files (RFC 7946, with the older `crs` member).
+//!
+//! The file is streamed: properties go straight into the layer's shared field list, so a feature costs its values and
+//! its geometry, never a copy of the document. Visitors are written by hand; there is no derive.
 
-use serde_json::Value as Json;
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::Arc;
+
+use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::Error;
-use crate::plan::{Coord, Crs, Feature, Geometry, Layer, Value};
+use crate::plan::{Coord, Crs, Feature, Format, Geometry, Layer, Value};
 
 pub(crate) fn read(name: &str, bytes: &[u8]) -> Result<Layer, Error> {
-    let json: Json =
-        serde_json::from_slice(bytes).map_err(|e| Error::Format(format!("kein gültiges JSON: {e}")))?;
-    if json.get("type").and_then(Json::as_str) != Some("FeatureCollection") {
-        return Err(Error::Format("keine FeatureCollection".into()));
+    let mut builder = Builder::default();
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    let parsed = Collection(&mut builder).deserialize(&mut de).and_then(|()| de.end());
+    if let Err(e) = parsed {
+        if line_by_line(bytes) {
+            return Err(Error::Format(
+                "GeoJSON zeilenweise (ein Objekt je Zeile): dabei gehen die Geometrietypen verloren, verlangt ist \
+                 eine FeatureCollection"
+                    .into(),
+            ));
+        }
+        return Err(Error::Format(format!("kein gültiges GeoJSON: {}", german(&e))));
     }
-    let crs = match json.pointer("/crs/properties/name").and_then(Json::as_str) {
-        None => Crs::Unknown,
-        Some(name) if name.ends_with(":4258") || name.ends_with("::4258") => Crs::Etrs89,
-        Some(name) => Crs::Other(name.to_string()),
+    match builder.kind.as_deref() {
+        Some("FeatureCollection") => {}
+        Some("Feature") => {
+            return Err(Error::Format("ein einzelnes Feature, verlangt ist eine FeatureCollection".into()));
+        }
+        _ => return Err(Error::Format("keine FeatureCollection".into())),
+    }
+    let fields: Arc<[String]> = builder.fields.into();
+    let features = builder
+        .features
+        .into_iter()
+        .map(|(mut values, geometry)| {
+            values.resize(fields.len(), Value::Null);
+            Feature::from_parts(fields.clone(), values, geometry)
+        })
+        .collect();
+    Ok(Layer::new(name, Format::GeoJson, builder.crs.unwrap_or(Crs::Unstated), fields, features))
+}
+
+/// A JSON error in German, with its position. Messages of the visitors here are German already; serde's own phrases
+/// for a wrong type are translated, its syntax messages replaced.
+fn german(e: &serde_json::Error) -> String {
+    use serde_json::error::Category;
+    let at = format!("Zeile {}, Spalte {}", e.line(), e.column());
+    match e.classify() {
+        Category::Eof => format!("Datei endet mitten im JSON ({at})"),
+        Category::Syntax | Category::Io => format!("kein JSON an dieser Stelle ({at})"),
+        Category::Data => {
+            let text = e.to_string();
+            let message = text.rsplit_once(" at line ").map_or(text.as_str(), |(m, _)| m);
+            let message =
+                match message.strip_prefix("invalid type: ").and_then(|m| m.split_once(", expected ")) {
+                    Some((found, expected)) => format!("{expected} erwartet, gefunden: {}", found_de(found)),
+                    None => message.to_string(),
+                };
+            format!("{message} ({at})")
+        }
+    }
+}
+
+/// serde's name for what it found, in German.
+fn found_de(found: &str) -> String {
+    let (kind, rest) = found.split_once(' ').unwrap_or((found, ""));
+    let kind = match kind {
+        "string" => "Text",
+        "integer" | "floating" => "Zahl",
+        "boolean" => "Wahrheitswert",
+        "null" => "null",
+        "sequence" => "Liste",
+        "map" => "Objekt",
+        _ => return found.to_string(),
     };
-    let mut fields: Vec<String> = Vec::new();
-    let mut features = Vec::new();
-    for (i, f) in json.get("features").and_then(Json::as_array).into_iter().flatten().enumerate() {
-        let mut feature = Feature::default();
-        if let Some(properties) = f.get("properties").and_then(Json::as_object) {
-            for (key, value) in properties {
-                let key = key.to_lowercase();
-                if !fields.contains(&key) {
-                    fields.push(key.clone());
+    if rest.is_empty() { kind.to_string() } else { format!("{kind} {rest}") }
+}
+
+/// The coordinate system a `crs` name stands for.
+fn crs(name: &str) -> Crs {
+    let upper = name.to_ascii_uppercase();
+    let code = upper.rsplit(':').next().unwrap_or("");
+    match code {
+        "4258" => Crs::Etrs89,
+        "4326" | "CRS84" => Crs::Wgs84,
+        _ => Crs::Other(name.to_string()),
+    }
+}
+
+/// Whether the bytes are GeoJSON with one object per line (GeoJSONSeq or newline-delimited) rather than one
+/// FeatureCollection.
+fn line_by_line(bytes: &[u8]) -> bool {
+    let mut lines = bytes
+        .split(|&b| b == b'\n')
+        .map(|l| {
+            let l = l.trim_ascii();
+            l.strip_prefix(b"\x1e").unwrap_or(l).trim_ascii()
+        })
+        .filter(|l| !l.is_empty());
+    let (Some(first), Some(_)) = (lines.next(), lines.next()) else { return false };
+    let Ok(serde_json::Value::Object(object)) = serde_json::from_slice::<serde_json::Value>(first) else {
+        return false;
+    };
+    matches!(object.get("type").and_then(|t| t.as_str()), Some("Feature" | "FeatureCollection"))
+}
+
+#[derive(Default)]
+struct Builder {
+    kind: Option<String>,
+    crs: Option<Crs>,
+    fields: Vec<String>,
+    index: HashMap<String, usize>,
+    features: Vec<(Vec<Value>, Option<Geometry>)>,
+}
+
+impl Builder {
+    fn column(&mut self, key: &str) -> usize {
+        if let Some(&i) = self.index.get(key) {
+            return i;
+        }
+        let lower = key.to_lowercase();
+        if let Some(&i) = self.index.get(&lower) {
+            return i;
+        }
+        let i = self.fields.len();
+        self.fields.push(lower.clone());
+        self.index.insert(lower, i);
+        i
+    }
+}
+
+/// The whole file: a map with `type`, `crs` and `features`.
+struct Collection<'a>(&'a mut Builder);
+
+impl<'de> DeserializeSeed<'de> for Collection<'_> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Collection<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ein GeoJSON-Objekt")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "type" => self.0.kind = Some(map.next_value()?),
+                "crs" => {
+                    let crs: serde_json::Value = map.next_value()?;
+                    self.0.crs = crs.pointer("/properties/name").and_then(|n| n.as_str()).map(self::crs);
                 }
-                feature.attributes.insert(key, convert(value));
+                "features" => map.next_value_seed(Features(self.0))?,
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
             }
         }
-        feature.geometry = match f.get("geometry") {
-            None | Some(Json::Null) => None,
-            Some(g) => Some(geometry(g).map_err(|e| Error::Format(format!("Objekt {}: {e}", i + 1)))?),
-        };
-        features.push(feature);
-    }
-    Ok(Layer::new(name, crs, fields, features))
-}
-
-fn convert(value: &Json) -> Value {
-    match value {
-        Json::Null => Value::Null,
-        Json::Bool(b) => Value::Integer(i64::from(*b)),
-        Json::Number(n) => match n.as_i64() {
-            Some(i) => Value::Integer(i),
-            None => Value::Float(n.as_f64().unwrap_or(f64::NAN)),
-        },
-        Json::String(s) => Value::Text(s.clone()),
-        other => Value::Text(other.to_string()),
+        Ok(())
     }
 }
 
-fn position(p: &Json) -> Result<Coord, String> {
-    match p.as_array().map(Vec::as_slice) {
-        Some([x, y, ..]) => match (x.as_f64(), y.as_f64()) {
-            (Some(x), Some(y)) => Ok(Coord { x, y }),
-            _ => Err("Koordinate ist keine Zahl".into()),
-        },
+struct Features<'a>(&'a mut Builder);
+
+impl<'de> DeserializeSeed<'de> for Features<'_> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Features<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("eine Liste von Features")
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while seq.next_element_seed(OneFeature(self.0))?.is_some() {}
+        Ok(())
+    }
+}
+
+struct OneFeature<'a>(&'a mut Builder);
+
+impl<'de> DeserializeSeed<'de> for OneFeature<'_> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for OneFeature<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ein Feature")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let number = self.0.features.len() + 1;
+        let mut values = Vec::new();
+        let mut geometry = None;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "properties" => map.next_value_seed(Properties { builder: self.0, values: &mut values })?,
+                "geometry" => {
+                    geometry = map
+                        .next_value::<Option<RawGeometry>>()?
+                        .map(RawGeometry::build)
+                        .transpose()
+                        .map_err(|e| de::Error::custom(format!("Objekt {number}: {e}")))?;
+                }
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        self.0.features.push((values, geometry));
+        Ok(())
+    }
+}
+
+struct Properties<'a> {
+    builder: &'a mut Builder,
+    values: &'a mut Vec<Value>,
+}
+
+impl<'de> DeserializeSeed<'de> for Properties<'_> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_option(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Properties<'_> {
+    type Value = ();
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("properties als Objekt")
+    }
+    fn visit_none<E: de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_map(self)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(i) = map.next_key_seed(Key(self.builder))? {
+            let value = map.next_value::<Property>()?.0;
+            if self.values.len() <= i {
+                self.values.resize(i + 1, Value::Null);
+            }
+            self.values[i] = value;
+        }
+        Ok(())
+    }
+}
+
+/// A property name, resolved to its column without allocating when it is known.
+struct Key<'a>(&'a mut Builder);
+
+impl<'de> DeserializeSeed<'de> for Key<'_> {
+    type Value = usize;
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<usize, D::Error> {
+        d.deserialize_str(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Key<'_> {
+    type Value = usize;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ein Feldname")
+    }
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<usize, E> {
+        Ok(self.0.column(v))
+    }
+}
+
+/// A property value.
+struct Property(Value);
+
+impl<'de> de::Deserialize<'de> for Property {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Property, D::Error> {
+        d.deserialize_any(PropertyVisitor)
+    }
+}
+
+struct PropertyVisitor;
+
+impl<'de> Visitor<'de> for PropertyVisitor {
+    type Value = Property;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ein Wert")
+    }
+    fn visit_unit<E: de::Error>(self) -> Result<Property, E> {
+        Ok(Property(Value::Null))
+    }
+    fn visit_none<E: de::Error>(self) -> Result<Property, E> {
+        Ok(Property(Value::Null))
+    }
+    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Property, D::Error> {
+        d.deserialize_any(self)
+    }
+    fn visit_bool<E: de::Error>(self, v: bool) -> Result<Property, E> {
+        Ok(Property(Value::Integer(i64::from(v))))
+    }
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<Property, E> {
+        Ok(Property(Value::Integer(v)))
+    }
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<Property, E> {
+        Ok(Property(i64::try_from(v).map_or(Value::Float(v as f64), Value::Integer)))
+    }
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Property, E> {
+        Ok(Property(Value::Float(v)))
+    }
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<Property, E> {
+        Ok(Property(Value::text(v)))
+    }
+    fn visit_string<E: de::Error>(self, v: String) -> Result<Property, E> {
+        Ok(Property(Value::text(v)))
+    }
+    // An object or a list where a value belongs: kept as its JSON text, so a message can show it.
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Property, A::Error> {
+        let json: serde_json::Value =
+            de::Deserialize::deserialize(de::value::SeqAccessDeserializer::new(seq))?;
+        Ok(Property(Value::text(json.to_string())))
+    }
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Property, A::Error> {
+        let json: serde_json::Value =
+            de::Deserialize::deserialize(de::value::MapAccessDeserializer::new(map))?;
+        Ok(Property(Value::text(json.to_string())))
+    }
+}
+
+/// A geometry before its type is known: `type` may come after `coordinates`.
+struct RawGeometry {
+    kind: Option<String>,
+    coordinates: Option<Nested>,
+}
+
+impl<'de> de::Deserialize<'de> for RawGeometry {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<RawGeometry, D::Error> {
+        d.deserialize_map(RawGeometryVisitor)
+    }
+}
+
+struct RawGeometryVisitor;
+
+impl<'de> Visitor<'de> for RawGeometryVisitor {
+    type Value = RawGeometry;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("eine Geometrie")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<RawGeometry, A::Error> {
+        let mut geometry = RawGeometry { kind: None, coordinates: None };
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "type" => geometry.kind = Some(map.next_value()?),
+                "coordinates" => geometry.coordinates = Some(map.next_value()?),
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(geometry)
+    }
+}
+
+/// Coordinates: numbers in lists of any depth.
+enum Nested {
+    Number(f64),
+    List(Vec<Nested>),
+}
+
+impl<'de> de::Deserialize<'de> for Nested {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Nested, D::Error> {
+        d.deserialize_any(NestedVisitor)
+    }
+}
+
+struct NestedVisitor;
+
+impl<'de> Visitor<'de> for NestedVisitor {
+    type Value = Nested;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Koordinaten")
+    }
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<Nested, E> {
+        Ok(Nested::Number(v as f64))
+    }
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<Nested, E> {
+        Ok(Nested::Number(v as f64))
+    }
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Nested, E> {
+        Ok(Nested::Number(v))
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Nested, A::Error> {
+        let mut list = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(64));
+        while let Some(item) = seq.next_element()? {
+            list.push(item);
+        }
+        Ok(Nested::List(list))
+    }
+}
+
+impl RawGeometry {
+    fn build(self) -> Result<Geometry, String> {
+        let c = self.coordinates.unwrap_or(Nested::List(Vec::new()));
+        Ok(match self.kind.as_deref().unwrap_or("") {
+            "Point" => Geometry::Points(vec![position(&c)?]),
+            "MultiPoint" => Geometry::Points(positions(&c)?),
+            "LineString" => Geometry::Lines(vec![positions(&c)?]),
+            "MultiLineString" => Geometry::Lines(list(&c)?.iter().map(positions).collect::<Result<_, _>>()?),
+            "Polygon" => Geometry::Polygons(list(&c)?.iter().map(positions).collect::<Result<_, _>>()?),
+            "MultiPolygon" => {
+                let mut rings = Vec::new();
+                for polygon in list(&c)? {
+                    for ring in list(polygon)? {
+                        rings.push(positions(ring)?);
+                    }
+                }
+                Geometry::Polygons(rings)
+            }
+            other => return Err(format!("Geometrietyp {other:?} wird nicht unterstützt")),
+        })
+    }
+}
+
+fn list(n: &Nested) -> Result<&[Nested], String> {
+    match n {
+        Nested::List(items) => Ok(items),
+        Nested::Number(_) => Err("coordinates ist keine Liste".into()),
+    }
+}
+
+fn position(n: &Nested) -> Result<Coord, String> {
+    match list(n)? {
+        [Nested::Number(x), Nested::Number(y), ..] => Ok(Coord { x: *x, y: *y }),
+        [_, _, ..] => Err("Koordinate ist keine Zahl".into()),
         _ => Err("Position mit weniger als zwei Koordinaten".into()),
     }
 }
 
-fn list(v: &Json) -> Result<&[Json], String> {
-    v.as_array().map(Vec::as_slice).ok_or_else(|| "coordinates ist keine Liste".to_string())
+fn positions(n: &Nested) -> Result<Vec<Coord>, String> {
+    list(n)?.iter().map(position).collect()
 }
 
-fn positions(v: &Json) -> Result<Vec<Coord>, String> {
-    list(v)?.iter().map(position).collect()
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn geometry(g: &Json) -> Result<Geometry, String> {
-    let kind = g.get("type").and_then(Json::as_str).unwrap_or("");
-    let c = g.get("coordinates").unwrap_or(&Json::Null);
-    Ok(match kind {
-        "Point" => Geometry::Points(vec![position(c)?]),
-        "MultiPoint" => Geometry::Points(positions(c)?),
-        "LineString" => Geometry::Lines(vec![positions(c)?]),
-        "MultiLineString" => Geometry::Lines(list(c)?.iter().map(positions).collect::<Result<_, _>>()?),
-        "Polygon" => Geometry::Polygons(list(c)?.iter().map(positions).collect::<Result<_, _>>()?),
-        "MultiPolygon" => {
-            let mut rings = Vec::new();
-            for polygon in list(c)? {
-                for ring in list(polygon)? {
-                    rings.push(positions(ring)?);
-                }
-            }
-            Geometry::Polygons(rings)
-        }
-        other => return Err(format!("Geometrietyp {other:?} wird nicht unterstützt")),
-    })
+    #[test]
+    fn streams_properties_into_one_schema() {
+        let json = br#"{"features":[
+            {"type":"Feature","geometry":{"coordinates":[9.5,51.0],"type":"Point"},"properties":{"B_N_ID":"BN-1","art":16}},
+            {"type":"Feature","geometry":null,"properties":{"art":12,"plz":"01234","x":{"a":1}}}
+        ],"type":"FeatureCollection"}"#;
+        let layer = read("t", json).unwrap();
+        assert_eq!(&*layer.fields, ["b_n_id", "art", "plz", "x"]);
+        assert_eq!(layer.crs, Crs::Unstated);
+        assert_eq!(layer.features[0].get("b_n_id"), &Value::text("BN-1"));
+        assert_eq!(layer.features[0].get("plz"), &Value::Null);
+        assert_eq!(layer.features[1].get("x"), &Value::text(r#"{"a":1}"#));
+        assert_eq!(layer.features[0].geometry, Some(Geometry::Points(vec![Coord { x: 9.5, y: 51.0 }])));
+    }
+
+    #[test]
+    fn coordinate_systems() {
+        assert_eq!(crs("urn:ogc:def:crs:EPSG::4258"), Crs::Etrs89);
+        assert_eq!(crs("EPSG:4326"), Crs::Wgs84);
+        assert_eq!(crs("urn:ogc:def:crs:OGC:1.3:CRS84"), Crs::Wgs84);
+        assert_eq!(crs("EPSG:25832"), Crs::Other("EPSG:25832".into()));
+    }
+
+    #[test]
+    fn line_by_line_is_named() {
+        let seq = b"{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}\n{\"type\":\"Feature\"}\n";
+        assert!(read("t", seq).unwrap_err().to_string().contains("zeilenweise"));
+        assert!(read("t", b"\x1e{\"type\":\"Feature\"}\n\x1e{\"type\":\"Feature\"}\n").is_err());
+        assert!(!read("t", b"{\"type\":\"Feature\"}").unwrap_err().to_string().contains("zeilenweise"));
+    }
 }

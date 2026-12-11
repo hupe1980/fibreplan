@@ -1,0 +1,36 @@
+base_url = "https://hupe1980.github.io/fibreplan"
+title = "fibreplan"
+description = "Check broadband network plans against the GIS-Nebenbestimmungen 5.1 and 6.0 of the German Gigabit funding: in Rust, on the command line, or in the browser without uploading the plan."
+default_language = "en"
+author = "hupe1980"
+
+compile_sass = false
+build_search_index = false
+generate_feeds = false
+minify_html = true
+
+[link_checker]
+internal_level = "error"
+
+[markdown]
+insert_anchor_links = "right"
+smart_punctuation = false
+bottom_footnotes = true
+
+[markdown.highlighting]
+style = "class"
+light_theme = "ayu-light"
+dark_theme = "ayu-dark"
+
+[extra]
+title_long = "fibreplan: check broadband network plans against the GIS-Nebenbestimmungen"
+msrv = "1.88"
+# The crate version and the date the documentation was last reviewed against the GIS-Nebenbestimmungen: both appear
+# in the structured data. Update them with each release.
+version = "0.2.0"
+reviewed = "2026-12-11"
+repository = "https://github.com/hupe1980/fibreplan"
+crate_name = "fibreplan"
+crates_io = "https://crates.io/crates/fibreplan"
+docs_rs = "https://docs.rs/fibreplan"
+license = "MIT OR Apache-2.0"

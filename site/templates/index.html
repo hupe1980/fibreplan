@@ -1,0 +1,120 @@
+{#- The landing page, in English (content/_index.md) and German (content/de.md). Every word comes from the front
+    matter, so both languages share one layout. -#}
+{% extends "base.html" %}
+
+{%- block structured_data %}
+{%- if section %}{% set_global d = section.extra %}{% set_global url = section.permalink %}{% else %}{% set_global d = page.extra %}{% set_global url = page.permalink %}{% endif %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": {{ (config.base_url ~ "/#website") | json_encode | safe }},
+      "name": {{ config.title | json_encode | safe }},
+      "url": {{ (config.base_url ~ "/") | json_encode | safe }},
+      "inLanguage": ["en", "de"]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": {{ (config.base_url ~ "/#software") | json_encode | safe }},
+      "name": {{ config.extra.crate_name | json_encode | safe }},
+      "description": {{ d.software | json_encode | safe }},
+      "applicationCategory": "BusinessApplication",
+      "applicationSubCategory": "GIS validation",
+      "operatingSystem": "Windows, macOS, Linux; any browser with WebAssembly",
+      "softwareVersion": {{ config.extra.version | json_encode | safe }},
+      "dateModified": {{ config.extra.reviewed | json_encode | safe }},
+      "license": "https://spdx.org/licenses/MIT.html",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+      "url": {{ url | json_encode | safe }},
+      "downloadUrl": {{ config.extra.crates_io | json_encode | safe }},
+      "codeRepository": {{ config.extra.repository | json_encode | safe }},
+      "featureList": [{% for f in d.features %}{{ f.title | json_encode | safe }}{% if not loop.last %}, {% endif %}{% endfor %}],
+      "keywords": "GIS-Nebenbestimmungen, GIS-NB 6.0, GIS-NB 5.1, Gigabitförderung, Netzplan prüfen, Breitbandförderung, Glasfaser, Leerrohre, Hilfstabellen, Verwendungsnachweis, Shapefile, GeoJSON"
+    },
+    {
+      "@type": "FAQPage",
+      "inLanguage": {{ d.lang | default(value="en") | json_encode | safe }},
+      "mainEntity": [
+        {% for item in d.faq %}{
+          "@type": "Question",
+          "name": {{ item.q | json_encode | safe }},
+          "acceptedAnswer": { "@type": "Answer", "text": {{ item.a | json_encode | safe }} }
+        }{% if not loop.last %},{% endif %}{% endfor %}
+      ]
+    }
+  ]
+}
+</script>
+{%- endblock %}
+
+{% block content %}
+{%- if section %}{% set_global d = section.extra %}{% else %}{% set_global d = page.extra %}{% endif %}
+<div class="wrap">
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">{{ d.eyebrow }}</p>
+      <h1>{{ d.h1 }} <span class="accent">{{ d.h1_accent }}</span></h1>
+      <p class="lede">{{ d.lede }}</p>
+      <div class="cta">
+        {% for c in d.cta %}<a class="btn{% if loop.first %} btn-primary{% endif %}" href="{% if c.page %}{{ get_url(path=c.page) }}{% else %}{{ c.url }}{% endif %}">{{ c.label }}</a>{% endfor %}
+      </div>
+      <pre class="install"><code>cargo install fibreplan</code></pre>
+    </div>
+    <figure class="sample" aria-labelledby="sample-caption">
+      <figcaption id="sample-caption">{{ d.sample | markdown(inline=true) | safe }}</figcaption>
+<pre class="report" lang="de"><code>$ fibreplan --edition 6.0 --phase 4 netzplan.zip
+GIS-NB 6.0, Phase 4 (Verwendungsnachweis): 2 Fehler, 1 Hinweis
+Fehler in 4.11 Verbindungen, v_a_sonst: bei verb_art 99 (Sonstige) ist anzugeben, worum es sich handelt – Objekt 2 (id V-2)
+Fehler in 4.12 Hilfstabelle Verbindung_Leerrohr, lr_id: lr_id LR-9: kein Leerrohr mit dieser lr_id – Objekt 3
+Hinweis in 4.11 Verbindungen, lae_kabel: 100 m, kürzer als die Linie mit 140.4 m – Objekt 1 (id V-1)
+$ echo $?
+1</code></pre>
+    </figure>
+  </section>
+
+  <ul class="stats" aria-label="{{ d.stats_label }}">
+    {% for s in d.stats %}<li><strong>{{ s.value }}</strong><span>{{ s.label }}</span></li>{% endfor %}
+  </ul>
+
+  <section aria-labelledby="how">
+    <h2 id="how">{{ d.steps_title }}</h2>
+    <ol class="steps">
+      {% for s in d.steps %}<li><strong>{{ s.title }}</strong><span>{{ s.text }}</span></li>{% endfor %}
+    </ol>
+  </section>
+
+  <section aria-labelledby="why">
+    <h2 id="why">{{ d.features_title }}</h2>
+    <div class="grid features">
+      {% for f in d.features %}<div class="card"><h3>{{ f.title }}</h3><p>{{ f.text }}</p></div>{% endfor %}
+    </div>
+  </section>
+
+  <section aria-labelledby="docs">
+    <h2 id="docs">{{ d.docs_title }}</h2>
+    <div class="grid">
+      {% set docs = get_section(path="docs/_index.md") %}
+      {% for p in docs.pages %}
+      <a class="card card-link" href="{{ p.permalink }}" hreflang="en"><h3>{{ p.title }}</h3><p>{{ p.description }}</p></a>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section aria-labelledby="faq" class="faq">
+    <h2 id="faq">{{ d.faq_title }}</h2>
+    {% for item in d.faq %}
+    <details><summary>{{ item.q }}</summary><p>{{ item.a }}</p></details>
+    {% endfor %}
+  </section>
+
+  <section class="closing">
+    <h2>{{ d.closing }}</h2>
+    <div class="cta">
+      {% for c in d.cta %}{% if loop.index <= 2 %}<a class="btn{% if loop.first %} btn-primary{% endif %}" href="{% if c.page %}{{ get_url(path=c.page) }}{% else %}{{ c.url }}{% endif %}">{{ c.label }}</a>{% endif %}{% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

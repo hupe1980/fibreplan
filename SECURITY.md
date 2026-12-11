@@ -1,6 +1,9 @@
 # Security policy
 
-fibreplan reads files from elsewhere. A panic, an endless loop or memory out of proportion to the file is a bug.
+fibreplan reads files from elsewhere, and network plans are confidential. These are bugs:
+
+- a panic, an endless loop, or memory out of proportion to the file, in the library or the command line;
+- anything that lets the checker page send a plan, or part of it, anywhere, or run text from a plan as code.
 
 Please report vulnerabilities privately through
 [GitHub security advisories](https://github.com/hupe1980/fibreplan/security/advisories/new). A check that is wrong

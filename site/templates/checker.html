@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block structured_data %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "fibreplan: Netzplan prüfen",
+  "url": {{ page.permalink | json_encode | safe }},
+  "description": {{ page.description | json_encode | safe }},
+  "inLanguage": "de",
+  "applicationCategory": "BusinessApplication",
+  "browserRequirements": "WebAssembly",
+  "operatingSystem": "any",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+  "softwareVersion": {{ config.extra.version | json_encode | safe }},
+  "isPartOf": { "@id": {{ (config.base_url ~ "/#website") | json_encode | safe }} }
+}
+</script>
+{% endblock %}
+
+{% block scripts %}<script src="{{ get_url(path='checker.js') }}" defer></script>{% endblock %}
+
+{% block content %}
+<div class="wrap">
+  <article class="checker">
+    <header>
+      <h1>{{ page.title }}</h1>
+      <p class="lede">{{ page.description }}</p>
+    </header>
+    <form id="checker" data-wasm="{{ get_url(path='fibreplan.wasm') }}" novalidate>
+      <div class="choices">
+        <label>Version der GIS-Nebenbestimmungen
+          <select name="edition" required>
+            <option value="" selected disabled>bitte wählen</option>
+            <option value="60">6.0 (30.11.2026): GeoJSON, WGS84</option>
+            <option value="51">5.1 (03.04.2023): Shapefile oder GeoJSON, ETRS89</option>
+          </select>
+        </label>
+        <label>Phase
+          <select name="phase" required>
+            <option value="" selected disabled>bitte wählen</option>
+            <option value="1">1 Markterkundung</option>
+            <option value="2">2 Planung</option>
+            <option value="3">3 Zwischennachweis</option>
+            <option value="4">4 Verwendungsnachweis</option>
+          </select>
+        </label>
+      </div>
+      <label class="drop" id="drop">
+        <input type="file" name="files" multiple accept=".zip,.geojson,.json">
+        <strong>Netzplan hierher ziehen</strong>
+        <span>oder klicken: ein ZIP (Shapefiles oder GeoJSON) oder mehrere GeoJSON-Dateien</span>
+        <span class="files" id="files"></span>
+      </label>
+      <p class="private">Die Dateien verlassen diesen Browser nicht: geprüft wird mit WebAssembly auf diesem Gerät,
+        das Modul kann nichts senden, und die Seite darf keine Verbindung zu einem anderen Server aufbauen.</p>
+      <button class="btn btn-primary" type="submit">Prüfen</button>
+    </form>
+    <section id="result" aria-live="polite" hidden>
+      <h2 id="summary"></h2>
+      <ol id="findings" class="findings"></ol>
+      <p class="actions"><a class="btn" id="download" download="fibreplan-bericht.json">Bericht als JSON</a></p>
+      <p class="muted">Der Bericht sagt nicht, dass ein Netzplan angenommen wird: das entscheidet der Projektträger.
+        Fehler verletzen eine Regel der GIS-Nebenbestimmungen; Hinweise nennen, wonach Prüfer häufig fragen.</p>
+    </section>
+    <noscript><p>Die Prüfung im Browser braucht JavaScript und WebAssembly. Ohne beides:
+      <a href="{{ get_url(path='@/docs/command-line.md') }}">die Kommandozeile</a>.</p></noscript>
+    {{ page.content | safe }}
+  </article>
+</div>
+{% endblock %}

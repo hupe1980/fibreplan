@@ -1,0 +1,143 @@
+//! The fibreplan checker as WebAssembly, for the page that checks a plan in the browser.
+//!
+//! A plain C ABI with no imports: the module asks nothing of the page and cannot reach the network, so the plan
+//! never leaves the browser. The page writes each file into memory from [`alloc`], adds it with [`add`], and reads the
+//! report JSON that [`check`] returns.
+//!
+//! | Export | Meaning |
+//! |---|---|
+//! | `alloc(len) -> ptr` | a buffer for a file name or a file |
+//! | `dealloc(ptr, len)` | frees a buffer from `alloc` or a result of `check` |
+//! | `reset()` | starts a new plan |
+//! | `add(name, name_len, data, data_len) -> u32` | 0 added, 1 not a ZIP or GeoJSON (named in the next result) |
+//! | `check(edition, phase) -> u64` | `ptr << 32 \| len` of the report JSON; edition 51 or 60, phase 1–4 |
+
+#![allow(unsafe_code)]
+
+use std::sync::Mutex;
+
+use fibreplan::{Edition, Phase, Plan};
+
+struct State {
+    plan: Plan,
+    unreadable: Vec<String>,
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
+    let mut guard = STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    f(guard.get_or_insert_with(|| State { plan: Plan::new(), unreadable: Vec::new() }))
+}
+
+/// A buffer of `len` bytes for the page to write into.
+#[unsafe(no_mangle)]
+pub extern "C" fn alloc(len: usize) -> *mut u8 {
+    let mut buffer = vec![0u8; len].into_boxed_slice();
+    let ptr = buffer.as_mut_ptr();
+    std::mem::forget(buffer);
+    ptr
+}
+
+/// Frees a buffer from [`alloc`] or a result of [`check`].
+///
+/// # Safety
+///
+/// `ptr` and `len` must come from one call of `alloc` or `check` and be freed once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        // SAFETY: the caller passes back a buffer this module leaked with exactly this length.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
+    }
+}
+
+/// Starts a new plan.
+#[unsafe(no_mangle)]
+pub extern "C" fn reset() {
+    with_state(|s| {
+        s.plan = Plan::new();
+        s.unreadable.clear();
+    });
+}
+
+/// Adds a file to the plan: 0 when added, 1 when it is neither a ZIP nor GeoJSON.
+///
+/// # Safety
+///
+/// Both ranges must be readable memory of this module, as written into buffers from [`alloc`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn add(name: *const u8, name_len: usize, data: *const u8, data_len: usize) -> u32 {
+    // SAFETY: the caller passes buffers from `alloc` with their lengths.
+    let (name, data) =
+        unsafe { (std::slice::from_raw_parts(name, name_len), std::slice::from_raw_parts(data, data_len)) };
+    let name = String::from_utf8_lossy(name);
+    with_state(|s| match s.plan.add(&name, data) {
+        Ok(()) => 0,
+        Err(e) => {
+            s.unreadable.push(e.to_string());
+            1
+        }
+    })
+}
+
+/// Checks the plan and returns the report JSON as `ptr << 32 | len`; free it with [`dealloc`].
+#[unsafe(no_mangle)]
+pub extern "C" fn check(edition: u32, phase: u32) -> u64 {
+    let json = report(edition, phase);
+    let len = json.len();
+    let ptr = Box::into_raw(json.into_bytes().into_boxed_slice()) as *mut u8;
+    ((ptr as usize as u64) << 32) | len as u64
+}
+
+/// The report JSON, or `{"error": …}` for arguments out of range or files that could not be read.
+pub fn report(edition: u32, phase: u32) -> String {
+    let edition = match edition {
+        51 => Edition::V5_1,
+        60 => Edition::V6_0,
+        _ => return error("edition must be 51 or 60"),
+    };
+    let Some(phase) = u8::try_from(phase).ok().and_then(Phase::from_number) else {
+        return error("phase must be 1 to 4");
+    };
+    with_state(|s| {
+        if !s.unreadable.is_empty() {
+            return error(&s.unreadable.join("; "));
+        }
+        fibreplan::check(&s.plan, edition, phase).to_json()
+    })
+}
+
+fn error(message: &str) -> String {
+    let mut out = String::from("{\"error\":");
+    out.push_str(&escape(message));
+    out.push('}');
+    out
+}
+
+fn escape(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_out_of_range() {
+        assert_eq!(report(52, 4), r#"{"error":"edition must be 51 or 60"}"#);
+        assert_eq!(report(60, 9), r#"{"error":"phase must be 1 to 4"}"#);
+        assert!(report(60, 3).contains("NoPlanInPhase"));
+        assert_eq!(escape("a\"\n"), r#""a\"\u000a""#);
+    }
+}

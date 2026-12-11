@@ -2,13 +2,15 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::check::{Finding, Rule};
-use crate::spec::LayerKind;
-use crate::{Error, read};
+use crate::read::{self, Encoding};
+use crate::spec::{Edition, LayerKind};
+use crate::{Error, read::zip};
 
-/// The largest submission the GIS-Nebenbestimmungen allow without agreement: 200 MByte.
-pub const MAX_SIZE: usize = 200 * 1024 * 1024;
+/// The most a ZIP archive may unpack to, all entries together: far beyond any plan, low enough to stop a ZIP bomb.
+pub(crate) const UNPACKED_BUDGET: usize = 1 << 30;
 
 /// An attribute value.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,10 +22,15 @@ pub enum Value {
     /// A number with a fraction.
     Float(f64),
     /// Text.
-    Text(String),
+    Text(Box<str>),
 }
 
 impl Value {
+    /// Text from anything that becomes a string.
+    pub fn text(text: impl Into<Box<str>>) -> Value {
+        Value::Text(text.into())
+    }
+
     /// The value as a whole number, if it is one.
     pub fn as_integer(&self) -> Option<i64> {
         match self {
@@ -70,7 +77,7 @@ impl fmt::Display for Value {
     }
 }
 
-/// A position: longitude and latitude in degrees, as the GIS-Nebenbestimmungen require.
+/// A position: longitude and latitude in degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Coord {
     /// Longitude (east).
@@ -102,30 +109,81 @@ impl Geometry {
 }
 
 /// A feature of a layer: one row of its table with its geometry.
-#[derive(Clone, Debug, Default, PartialEq)]
+///
+/// The field names are shared by every feature of a layer; a feature holds only its values.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Feature {
-    /// The attributes by field name in lower case.
-    pub attributes: BTreeMap<String, Value>,
+    fields: Arc<[String]>,
+    values: Vec<Value>,
     /// The geometry, if the feature has one.
     pub geometry: Option<Geometry>,
 }
 
 impl Feature {
-    /// The value of a field; [`Value::Null`] when the field is missing.
+    /// A feature with these fields, every value [`Value::Null`], and no geometry.
+    pub fn new(fields: Arc<[String]>) -> Feature {
+        let values = vec![Value::Null; fields.len()];
+        Feature { fields, values, geometry: None }
+    }
+
+    pub(crate) fn from_parts(
+        fields: Arc<[String]>,
+        values: Vec<Value>,
+        geometry: Option<Geometry>,
+    ) -> Feature {
+        debug_assert_eq!(fields.len(), values.len());
+        Feature { fields, values, geometry }
+    }
+
+    /// The value of a field, by its name in lower case; [`Value::Null`] when the field is missing.
     pub fn get(&self, field: &str) -> &Value {
-        self.attributes.get(field).unwrap_or(&Value::Null)
+        self.at(self.fields.iter().position(|f| f == field))
+    }
+
+    /// Sets the value of a field. A field the feature does not have is added to this feature alone.
+    pub fn set(&mut self, field: &str, value: Value) {
+        match self.fields.iter().position(|f| f == field) {
+            Some(i) => self.values[i] = value,
+            None => {
+                let mut fields = self.fields.to_vec();
+                fields.push(field.to_string());
+                self.fields = fields.into();
+                self.values.push(value);
+            }
+        }
+    }
+
+    /// The field names, in the order of the file.
+    pub fn fields(&self) -> &[String] {
+        &self.fields
+    }
+
+    /// The value at a column found with [`Layer::column`]; [`Value::Null`] for `None`.
+    pub(crate) fn at(&self, column: Option<usize>) -> &Value {
+        column.and_then(|i| self.values.get(i)).unwrap_or(&Value::Null)
     }
 }
 
 /// The coordinate system a layer states.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Crs {
-    /// ETRS89 in degrees, EPSG:4258, as required.
+    /// ETRS89 in degrees, EPSG:4258: what edition 5.1 requires.
     Etrs89,
+    /// WGS84 in degrees, EPSG:4326 or OGC CRS84: what edition 6.0 requires.
+    Wgs84,
     /// Another system, with the name the file gives.
     Other(String),
-    /// The file names none.
-    Unknown,
+    /// The file names none. GeoJSON after RFC 7946 has no `crs` member and means WGS84.
+    Unstated,
+}
+
+/// The file format a layer came in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// A Shapefile: SHP, SHX, DBF and PRJ.
+    Shapefile,
+    /// A GeoJSON file.
+    GeoJson,
 }
 
 /// A layer: one Shapefile or one GeoJSON file.
@@ -133,34 +191,59 @@ pub enum Crs {
 pub struct Layer {
     /// The file name without its extension, such as `3.2.2.3 Verbindungen`.
     pub name: String,
-    /// The layer it was recognised as.
-    pub kind: Option<LayerKind>,
+    /// The format of the file.
+    pub format: Format,
     /// The coordinate system the file states.
     pub crs: Crs,
     /// The field names in lower case, in the order of the file.
-    pub fields: Vec<String>,
+    pub fields: Arc<[String]>,
     /// The features in the order of the file.
     pub features: Vec<Feature>,
 }
 
 impl Layer {
-    /// A layer from its parts, recognised by its fields and name.
-    pub fn new(name: impl Into<String>, crs: Crs, fields: Vec<String>, features: Vec<Feature>) -> Layer {
-        let name = name.into();
-        let kind = LayerKind::recognise(&name, &fields);
-        Layer { name, kind, crs, fields, features }
+    /// A layer from its parts.
+    pub fn new(
+        name: impl Into<String>,
+        format: Format,
+        crs: Crs,
+        fields: impl Into<Arc<[String]>>,
+        features: Vec<Feature>,
+    ) -> Layer {
+        Layer { name: name.into(), format, crs, fields: fields.into(), features }
     }
 
-    /// Reads a layer from a GeoJSON file.
-    ///
-    /// The name is the file name, with or without `.geojson`.
+    /// Reads a layer from a GeoJSON file. The name is the file name, with or without `.geojson`.
     pub fn from_geojson(name: &str, bytes: &[u8]) -> Result<Layer, Error> {
         read::geojson::read(stem(name), bytes)
     }
 
-    /// Reads a layer from the parts of a Shapefile: the shapes, the table and, if there is one, the projection.
-    pub fn from_shapefile(name: &str, shp: &[u8], dbf: &[u8], prj: Option<&[u8]>) -> Result<Layer, Error> {
-        read::shapefile(stem(name), shp, dbf, prj)
+    /// Reads a layer from the parts of a Shapefile: the shapes, the table and, if there are, the projection and the
+    /// code page (`.cpg`) of the table.
+    pub fn from_shapefile(
+        name: &str,
+        shp: &[u8],
+        dbf: &[u8],
+        prj: Option<&[u8]>,
+        cpg: Option<&[u8]>,
+    ) -> Result<Layer, Error> {
+        let encoding = cpg.map_or(Encoding::Guess, |c| Encoding::from_cpg(c).unwrap_or(Encoding::Guess));
+        read::shapefile(stem(name), shp, dbf, prj, encoding)
+    }
+
+    /// The layer this is in an edition, recognised by its fields and then its name.
+    pub fn kind(&self, edition: Edition) -> Option<LayerKind> {
+        LayerKind::recognise(edition, self)
+    }
+
+    /// The position of a field in [`Layer::fields`].
+    pub fn column(&self, field: &str) -> Option<usize> {
+        self.fields.iter().position(|f| f == field)
+    }
+
+    /// Whether the layer has a field.
+    pub fn has(&self, field: &str) -> bool {
+        self.column(field).is_some()
     }
 }
 
@@ -169,7 +252,9 @@ impl Layer {
 pub struct Plan {
     /// The layers in the order they were read.
     pub layers: Vec<Layer>,
-    /// What reading found about the files themselves: missing parts, extra files, size.
+    /// The size of the files as submitted, in bytes: the archive, or the GeoJSON files together.
+    pub size: usize,
+    /// What reading found about the files themselves: missing parts, extra files, unreadable layers.
     pub(crate) notes: Vec<Finding>,
 }
 
@@ -179,66 +264,41 @@ impl Plan {
         Plan::default()
     }
 
-    /// Reads a ZIP archive of Shapefiles, or of GeoJSON files.
+    /// Reads a ZIP archive of Shapefiles or of GeoJSON files.
     ///
-    /// A missing part, an extra file, a file too large or a layer that cannot be read does not stop the reading: it
-    /// becomes a finding of [`check`](crate::check). Only an archive that cannot be opened at all is an error.
+    /// A missing part, an extra file or a layer that cannot be read does not stop the reading: it becomes a finding of
+    /// [`check`](crate::check). Only bytes that are no ZIP archive at all are an error.
     pub fn from_zip(bytes: &[u8]) -> Result<Plan, Error> {
-        let entries = read::zip::entries(bytes)?;
+        Plan::from_zip_with_budget(bytes, UNPACKED_BUDGET)
+    }
+
+    /// [`Plan::from_zip`] with another limit for the unpacked size, for tests.
+    #[doc(hidden)]
+    pub fn from_zip_with_budget(bytes: &[u8], budget: usize) -> Result<Plan, Error> {
         let mut plan = Plan::new();
-        if bytes.len() > MAX_SIZE {
-            plan.note(Finding::new(
-                Rule::TooLarge,
-                format!("Archiv mit {} MByte", bytes.len() / (1024 * 1024)),
-            ));
-        }
-        let mut groups: BTreeMap<String, BTreeMap<String, &read::zip::Entry>> = BTreeMap::new();
-        for entry in &entries {
-            let file = entry.name.rsplit('/').next().unwrap_or(&entry.name);
-            let (stem, ext) = match file.rsplit_once('.') {
-                Some((stem, ext)) => (stem.to_string(), ext.to_lowercase()),
-                None => (file.to_string(), String::new()),
-            };
-            match ext.as_str() {
-                "shp" | "shx" | "dbf" | "prj" | "geojson" | "json" => {
-                    groups.entry(stem).or_default().insert(ext, entry);
-                }
-                _ => plan
-                    .note(Finding::new(Rule::ExtraFile, format!("weitere Datei im Archiv: {}", entry.name))),
-            }
-        }
-        for (stem, parts) in groups {
-            if let Some(json) = parts.get("geojson").or_else(|| parts.get("json")) {
-                match read::geojson::read(&stem, &json.data) {
-                    Ok(layer) => plan.layers.push(layer),
-                    Err(e) => plan.note(Finding::new(Rule::Unreadable, format!("{}: {e}", json.name))),
-                }
-                continue;
-            }
-            let missing: Vec<&str> =
-                ["shp", "shx", "dbf", "prj"].into_iter().filter(|ext| !parts.contains_key(*ext)).collect();
-            if !missing.is_empty() {
-                let missing = missing.iter().map(|e| e.to_uppercase()).collect::<Vec<_>>().join(", ");
-                plan.note(Finding::new(Rule::PartMissing, format!("{stem}: es fehlt {missing}")));
-            }
-            let (Some(shp), Some(dbf)) = (parts.get("shp"), parts.get("dbf")) else { continue };
-            match read::shapefile(&stem, &shp.data, &dbf.data, parts.get("prj").map(|p| p.data.as_slice())) {
-                Ok(layer) => plan.layers.push(layer),
-                Err(e) => plan.note(Finding::new(Rule::Unreadable, format!("{stem}: {e}"))),
-            }
-        }
+        plan.add_zip(bytes, budget)?;
         Ok(plan)
     }
 
-    /// Reads a GeoJSON file and adds it as a layer. A file over 200 MByte becomes a finding.
-    pub fn add_geojson(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-        if bytes.len() > MAX_SIZE {
-            self.note(Finding::new(
-                Rule::TooLarge,
-                format!("{name} mit {} MByte", bytes.len() / (1024 * 1024)),
-            ));
+    /// Adds a file as submitted: a ZIP archive, or a GeoJSON file.
+    ///
+    /// Only bytes that are neither are an error, and it names the file; everything else that goes wrong becomes a
+    /// finding.
+    pub fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        if bytes.starts_with(b"PK") || name.to_ascii_lowercase().ends_with(".zip") {
+            self.add_zip(bytes, UNPACKED_BUDGET)
+                .map_err(|e| Error::Format(format!("{}: {e}", file_name(name))))
+        } else {
+            self.add_geojson(name, bytes)
         }
-        self.layers.push(Layer::from_geojson(name, bytes)?);
+    }
+
+    /// Reads a GeoJSON file and adds it as a layer.
+    pub fn add_geojson(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        let layer = Layer::from_geojson(name, bytes)
+            .map_err(|e| Error::Format(format!("{}: {e}", file_name(name))))?;
+        self.size = self.size.saturating_add(bytes.len());
+        self.layers.push(layer);
         Ok(())
     }
 
@@ -247,9 +307,87 @@ impl Plan {
         self.layers.push(layer);
     }
 
-    /// The layer recognised as this kind; the first, if there are several.
-    pub fn layer(&self, kind: LayerKind) -> Option<&Layer> {
-        self.layers.iter().find(|l| l.kind == Some(kind))
+    /// The layer recognised as this kind in an edition; the first, if there are several.
+    pub fn layer(&self, edition: Edition, kind: LayerKind) -> Option<&Layer> {
+        self.layers.iter().find(|l| l.kind(edition) == Some(kind))
+    }
+
+    fn add_zip(&mut self, bytes: &[u8], budget: usize) -> Result<(), Error> {
+        let entries = zip::entries(bytes)?;
+        self.size = self.size.saturating_add(bytes.len());
+        let mut budget = zip::Budget::new(budget);
+        // Parts by stem; the extension in lower case, so `.SHP` is found as well as `.shp`.
+        let mut groups: BTreeMap<String, BTreeMap<String, &zip::Entry>> = BTreeMap::new();
+        for entry in &entries {
+            let file = file_name(&entry.name);
+            let (stem, ext) = match file.rsplit_once('.') {
+                Some((stem, ext)) => (stem.to_string(), ext.to_ascii_lowercase()),
+                None => (file.to_string(), String::new()),
+            };
+            match ext.as_str() {
+                "shp" | "shx" | "dbf" | "prj" | "cpg" | "geojson" | "json" => {
+                    groups.entry(stem).or_default().insert(ext, entry);
+                }
+                _ => self
+                    .note(Finding::new(Rule::ExtraFile, format!("weitere Datei im Archiv: {}", entry.name))),
+            }
+        }
+        for (stem, parts) in groups {
+            if budget.exhausted() {
+                break;
+            }
+            if let Some(json) = parts.get("geojson").or_else(|| parts.get("json")) {
+                let Some(data) = self.unpack(bytes, json, &mut budget) else { continue };
+                match read::geojson::read(&stem, &data) {
+                    Ok(layer) => self.layers.push(layer),
+                    Err(e) => self.note(Finding::new(Rule::Unreadable, format!("{}: {e}", json.name))),
+                }
+                continue;
+            }
+            let mut encoding = Encoding::Guess;
+            if let Some(cpg) = parts.get("cpg") {
+                let data = self.unpack(bytes, cpg, &mut budget).unwrap_or_default();
+                let named = String::from_utf8_lossy(&data).trim().to_string();
+                let used = match Encoding::from_cpg(&data) {
+                    Some(e) => {
+                        encoding = e;
+                        format!("Zeichensatz {named} verwendet")
+                    }
+                    None => format!("Zeichensatz {named:?} unbekannt, gelesen als UTF-8 oder Windows-1252"),
+                };
+                // The GIS-Nebenbestimmungen 5.1 name four parts; the code page is a fifth, used but reported.
+                self.note(Finding::new(
+                    Rule::ExtraFile,
+                    format!("weitere Datei im Archiv: {} ({used})", cpg.name),
+                ));
+            }
+            let missing: Vec<&str> =
+                ["shp", "shx", "dbf", "prj"].into_iter().filter(|ext| !parts.contains_key(*ext)).collect();
+            if !missing.is_empty() {
+                let missing = missing.iter().map(|e| e.to_uppercase()).collect::<Vec<_>>().join(", ");
+                self.note(Finding::new(Rule::PartMissing, format!("{stem}: es fehlt {missing}")));
+            }
+            let (Some(shp), Some(dbf)) = (parts.get("shp"), parts.get("dbf")) else { continue };
+            let Some(shp) = self.unpack(bytes, shp, &mut budget) else { continue };
+            let Some(dbf) = self.unpack(bytes, dbf, &mut budget) else { continue };
+            let prj = parts.get("prj").and_then(|p| self.unpack(bytes, p, &mut budget));
+            match read::shapefile(&stem, &shp, &dbf, prj.as_deref(), encoding) {
+                Ok(layer) => self.layers.push(layer),
+                Err(e) => self.note(Finding::new(Rule::Unreadable, format!("{stem}: {e}"))),
+            }
+        }
+        Ok(())
+    }
+
+    /// Unpacks an entry within the budget; what cannot be unpacked becomes a finding.
+    fn unpack(&mut self, archive: &[u8], entry: &zip::Entry, budget: &mut zip::Budget) -> Option<Vec<u8>> {
+        match entry.unpack(archive, budget) {
+            Ok(data) => Some(data),
+            Err(e) => {
+                self.note(Finding::new(Rule::Unreadable, format!("{}: {e}", entry.name)));
+                None
+            }
+        }
     }
 
     fn note(&mut self, finding: Finding) {
@@ -257,12 +395,44 @@ impl Plan {
     }
 }
 
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
 fn stem(name: &str) -> &str {
-    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    for ext in [".geojson", ".json", ".shp", ".dbf", ".GEOJSON", ".JSON", ".SHP", ".DBF"] {
-        if let Some(stem) = file.strip_suffix(ext) {
-            return stem;
+    let file = file_name(name);
+    match file.rsplit_once('.') {
+        Some((stem, ext))
+            if ["geojson", "json", "shp", "dbf", "shx", "prj"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e)) =>
+        {
+            stem
         }
+        _ => file,
     }
-    file
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stems() {
+        assert_eq!(stem("a/b/4.9 Leerrohre.GeoJSON"), "4.9 Leerrohre");
+        assert_eq!(stem("C:\\x\\Trassenbau.SHP"), "Trassenbau");
+        assert_eq!(stem("Notizen.txt"), "Notizen.txt");
+    }
+
+    #[test]
+    fn features_share_their_fields() {
+        let fields: Arc<[String]> = vec!["a".to_string(), "b".to_string()].into();
+        let mut f = Feature::new(fields.clone());
+        f.set("b", Value::Integer(2));
+        assert_eq!(f.get("b"), &Value::Integer(2));
+        assert_eq!(f.get("c"), &Value::Null);
+        f.set("c", Value::text("x"));
+        assert_eq!(f.get("c"), &Value::text("x"));
+        assert_eq!(fields.len(), 2);
+    }
 }

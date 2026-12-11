@@ -1,0 +1,36 @@
+[package]
+name = "fibreplan-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+fibreplan = { path = ".." }
+
+# Its own workspace: built with nightly by cargo-fuzz, never by the main build.
+[workspace]
+
+[[bin]]
+name = "zip"
+path = "fuzz_targets/zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "geojson"
+path = "fuzz_targets/geojson.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shapefile"
+path = "fuzz_targets/shapefile.rs"
+test = false
+doc = false
+bench = false

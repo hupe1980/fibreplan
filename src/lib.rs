@@ -1,25 +1,31 @@
-//! Check network plans for the German federal broadband funding against the GIS-Nebenbestimmungen, edition 5.1.
+//! Check network plans for the German federal broadband funding against the GIS-Nebenbestimmungen, editions 5.1
+//! and 6.0.
 //!
 //! A funded network is documented as a set of layers: the addresses of the project area, the buildings and network
 //! equipment, the end users, and the trenches, ducts and connections between them. This crate reads such a plan from a
-//! ZIP of Shapefiles or from GeoJSON files and checks it for the phase it is submitted in.
+//! ZIP of Shapefiles or GeoJSON files, or from GeoJSON files, and checks it for the edition and phase it is submitted
+//! under.
 //!
 //! ```no_run
-//! use fibreplan::{Phase, Plan, check};
+//! use fibreplan::{Edition, Phase, Plan, check};
 //!
 //! let bytes = std::fs::read("netzplan.zip")?;
 //! let plan = Plan::from_zip(&bytes)?;
-//! let report = check(&plan, Phase::Planning);
-//! for finding in &report.findings {
-//!     println!("{finding}");
-//! }
+//! let report = check(&plan, Edition::V6_0, Phase::FinalReport);
+//! print!("{report}"); // German, errors first
+//! let json = report.to_json(); // or any serde serialiser
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! The library reads bytes and does no I/O of its own, so it runs in a browser through WebAssembly as well.
+//! The library reads bytes and does no I/O of its own, so it runs in a browser through WebAssembly as well. Input of
+//! any shape is a finding or an [`Error`], never a panic, and memory stays in proportion to the upload: an archive
+//! unpacks to at most 1 GiB, GeoJSON is streamed.
 //!
-//! Findings use the terms of the GIS-Nebenbestimmungen, in German, as the people preparing a submission read them. A
-//! report never says that a plan is accepted: that is for the authority to decide.
+//! Findings use the terms of the GIS-Nebenbestimmungen, in German, as the people preparing a submission read them. An
+//! error ([`Severity::Error`]) cites a rule of the text; a warning ([`Severity::Warning`]) is something reviewers ask
+//! about. A report never says that a plan is accepted: that is for the authority to decide.
+
+#![forbid(unsafe_code)]
 
 mod check;
 mod geo;
@@ -28,8 +34,8 @@ mod read;
 mod spec;
 
 pub use check::{FeatureRef, Finding, Report, Rule, SAME_PLACE, Severity, check, compare};
-pub use plan::{Coord, Crs, Feature, Geometry, Layer, MAX_SIZE, Plan, Value};
-pub use spec::{Field, FieldType, LayerKind, Phase};
+pub use plan::{Coord, Crs, Feature, Format, Geometry, Layer, Plan, Value};
+pub use spec::{Edition, Field, FieldType, LayerKind, Need, Phase, Shape};
 
 use std::fmt;
 

@@ -1,0 +1,37 @@
++++
+title = "Security and privacy"
+description = "A network plan is critical infrastructure. How fibreplan keeps it on your computer, and stays harmless on hostile files."
+weight = 50
++++
+
+A network plan shows where the fibre runs and which addresses it serves. fibreplan treats it as confidential, and
+every file it reads as untrusted.
+
+| Threat | Answer |
+|---|---|
+| The plan leaves your computer | the checker runs as WebAssembly in the browser. The module imports no functions, so it cannot reach the network; the page's content security policy allows connections only to its own origin and forms nowhere. CI checks both on every build |
+| Report text runs as code | the checker inserts every message as text, never as HTML; CI rejects `innerHTML`, `eval` and their kind in its script |
+| An archive that unpacks to gigabytes | all entries together unpack to at most 1 GiB; a deflate stream stops at the size its entry claims |
+| A file that claims more than it holds | counts and offsets in ZIP, SHP and DBF are checked against the bytes before anything is allocated |
+| A huge GeoJSON | read as a stream, straight into the layer: memory stays in proportion to the file |
+| A plan built to be slow | reference chains and cycles are found in linear time; the checks that compare lines have a budget and name themselves as skipped when it runs out |
+| A file name with terminal escapes | control characters in names and values are escaped in the text report |
+| Damaged input | a finding or an error, never a panic: every reader is fuzzed, and the library forbids `unsafe` code |
+| A compromised dependency | three runtime dependencies, all pure Rust; `cargo deny` checks licences and advisories in CI |
+
+## The page and the GIS-Nebenbestimmungen 6.0
+
+Section 2.6 of edition 6.0 requires that project data, geodata included, is processed only in the EU or EEA and with
+no provider subject to a third country's access law such as the US CLOUD Act. The checker's page is served by GitHub
+Pages, but it only delivers the code: the plan is read and checked on your computer and is never sent. If your
+documentation of 2.6 should name no such provider at all, use the [command line](@/docs/command-line.md), or serve
+the page's static files from your own server.
+
+## Not an approval
+
+fibreplan checks what the GIS-Nebenbestimmungen say can be checked from the files. The Projektträger decides whether a
+plan is accepted. Report a rule you believe is wrong as an issue that cites the text; please never attach a real plan.
+
+## Reporting a vulnerability
+
+See [SECURITY.md](https://github.com/hupe1980/fibreplan/blob/main/SECURITY.md).

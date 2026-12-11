@@ -1,0 +1,63 @@
+# Publish the documentation site, with the checker's WebAssembly module, to GitHub Pages.
+#
+# Separate from `ci.yml` because it deploys: CI runs on every pull request and must not touch anything outside the
+# runner, while this runs on `main` alone and has write access to the Pages environment.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  RUSTFLAGS: -D warnings
+  ZOLA_VERSION: 0.23.6
+  ZOLA_SHA256: 8f5132b3522412d04e395e0b25f6d68613ad272a873e54a2b3ebf664873024a4
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: install zola
+        run: |
+          set -euo pipefail
+          curl -sSfL -o zola.tgz \
+            "https://github.com/getzola/zola/releases/download/v${ZOLA_VERSION}/zola-v${ZOLA_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZOLA_SHA256}  zola.tgz" | sha256sum --check
+          tar xzf zola.tgz -C /usr/local/bin zola
+      - name: build the checker
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked -p fibreplan-web --release --target wasm32-unknown-unknown
+          cp target/wasm32-unknown-unknown/release/fibreplan_web.wasm site/static/fibreplan.wasm
+      - name: build the site
+        run: zola --root site build --base-url "${{ steps.pages.outputs.base_url }}"
+      - name: check that the page can send nothing
+        run: python3 -I tools/check_site.py site/static/fibreplan.wasm site/static/checker.js site/public "${{ steps.pages.outputs.base_url }}"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

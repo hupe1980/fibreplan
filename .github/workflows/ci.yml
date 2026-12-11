@@ -20,14 +20,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo test --locked
-      - run: cargo run --locked --example check -- 4 tests/data/plan.zip
+      - run: cargo test --locked --workspace
+      - name: the command line on the test plans
+        run: |
+          cargo run --locked --bin fibreplan -- --edition 5.1 --phase 4 tests/data/plan.zip
+          cargo run --locked --bin fibreplan -- --edition 6.0 --phase 4 tests/data/plan-6.0.zip
       - run: cargo fmt --all --check
-      - run: cargo clippy --locked --all-targets
+      - run: cargo clippy --locked --workspace --all-targets
       - run: cargo doc --locked --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
-      - run: cargo package --locked
+      - run: cargo package --locked -p fibreplan
 
   msrv-and-wasm:
     runs-on: ubuntu-latest
@@ -39,6 +42,51 @@ jobs:
       - run: cargo +1.88.0 build --locked --lib
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --locked --lib --target wasm32-unknown-unknown
+
+  site:
+    runs-on: ubuntu-latest
+    env:
+      ZOLA_VERSION: 0.23.6
+      ZOLA_SHA256: 8f5132b3522412d04e395e0b25f6d68613ad272a873e54a2b3ebf664873024a4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install zola
+        run: |
+          set -euo pipefail
+          curl -sSfL -o zola.tgz \
+            "https://github.com/getzola/zola/releases/download/v${ZOLA_VERSION}/zola-v${ZOLA_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZOLA_SHA256}  zola.tgz" | sha256sum --check
+          tar xzf zola.tgz -C /usr/local/bin zola
+      - name: build the checker
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked -p fibreplan-web --release --target wasm32-unknown-unknown
+          cp target/wasm32-unknown-unknown/release/fibreplan_web.wasm site/static/fibreplan.wasm
+      - run: zola --root site build
+      - name: check that the page can send nothing
+        run: python3 -I tools/check_site.py site/static/fibreplan.wasm site/static/checker.js site/public
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install cargo-fuzz --locked
+      - name: every reader, a minute each, seeded with the test plans
+        run: |
+          mkdir -p fuzz/corpus/zip fuzz/corpus/geojson fuzz/corpus/shapefile
+          cp tests/data/*.zip fuzz/corpus/zip/
+          cp tests/data/*.geojson fuzz/corpus/geojson/
+          unzip -oq tests/data/plan-6.0.zip -d fuzz/corpus/geojson
+          for target in zip geojson shapefile; do
+            cargo +nightly fuzz run "$target" -- -max_total_time=60
+          done
+        env:
+          RUSTFLAGS: ""
 
   deny:
     runs-on: ubuntu-latest

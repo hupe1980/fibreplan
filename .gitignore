@@ -1,4 +1,12 @@
 /target/
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/Cargo.lock
+
+# Built by `just site`.
+/site/public/
+/site/static/fibreplan.wasm
 
 # Internal design notes and feature specifications: local only, like every sibling.
 /concepts/
@@ -14,3 +22,6 @@
 # Bug reports and feature requests for upstream tools, collected while working: local only.
 /FEEDBACK_*.md
 
+
+# Python byte code of the tools.
+__pycache__/

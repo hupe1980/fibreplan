@@ -1,14 +1,13 @@
 //! The table of a Shapefile (.dbf, dBASE III).
 
-use std::collections::BTreeMap;
-
 use crate::Error;
 use crate::plan::Value;
+use crate::read::Encoding;
 
 pub(crate) struct Table {
     pub(crate) fields: Vec<String>,
-    /// `None` for a record marked as deleted.
-    pub(crate) records: Vec<Option<BTreeMap<String, Value>>>,
+    /// The values in the order of the fields; `None` for a record marked as deleted.
+    pub(crate) records: Vec<Option<Vec<Value>>>,
 }
 
 struct Column {
@@ -21,7 +20,7 @@ fn short() -> Error {
     Error::Format("DBF-Datei zu kurz".into())
 }
 
-pub(crate) fn read(b: &[u8]) -> Result<Table, Error> {
+pub(crate) fn read(b: &[u8], encoding: Encoding) -> Result<Table, Error> {
     let head = b.get(..32).ok_or_else(short)?;
     let count = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
     let header_len = usize::from(u16::from_le_bytes([head[8], head[9]]));
@@ -33,7 +32,7 @@ pub(crate) fn read(b: &[u8]) -> Result<Table, Error> {
         let d = b.get(at..at + 32).ok_or_else(short)?;
         let name_end = d[..11].iter().position(|&c| c == 0).unwrap_or(11);
         columns.push(Column {
-            name: text(&d[..name_end]).trim().to_lowercase(),
+            name: encoding.decode(&d[..name_end]).trim().to_lowercase(),
             kind: d[11],
             len: usize::from(d[16]),
         });
@@ -51,20 +50,20 @@ pub(crate) fn read(b: &[u8]) -> Result<Table, Error> {
             records.push(None);
             continue;
         }
-        let mut values = BTreeMap::new();
+        let mut values = Vec::with_capacity(columns.len());
         let mut at = 1;
         for column in &columns {
             let raw = &row[at..at + column.len];
             at += column.len;
-            values.insert(column.name.clone(), value(column.kind, raw));
+            values.push(value(column.kind, raw, encoding));
         }
         records.push(Some(values));
     }
     Ok(Table { fields: columns.into_iter().map(|c| c.name).collect(), records })
 }
 
-fn value(kind: u8, raw: &[u8]) -> Value {
-    let s = text(raw);
+fn value(kind: u8, raw: &[u8], encoding: Encoding) -> Value {
+    let s = encoding.decode(raw);
     let t = s.trim_matches(|c: char| c == ' ' || c == '\0');
     match kind {
         b'N' | b'F' => {
@@ -76,7 +75,7 @@ fn value(kind: u8, raw: &[u8]) -> Value {
                 // "12.00" in an N(11,2) field is still a whole number for a field like lr_anzahl.
                 Value::Float(f)
             } else {
-                Value::Text(t.to_string())
+                Value::text(t)
             }
         }
         b'L' => match t {
@@ -85,14 +84,6 @@ fn value(kind: u8, raw: &[u8]) -> Value {
             _ => Value::Null,
         },
         _ if t.is_empty() => Value::Null,
-        _ => Value::Text(t.to_string()),
-    }
-}
-
-/// UTF-8 if it is valid, else Windows-1252, which GIS programs write by default.
-fn text(raw: &[u8]) -> String {
-    match core::str::from_utf8(raw) {
-        Ok(s) => s.to_string(),
-        Err(_) => raw.iter().map(|&c| if c == 0x80 { '€' } else { char::from(c) }).collect(),
+        _ => Value::text(t),
     }
 }

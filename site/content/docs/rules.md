@@ -1,0 +1,78 @@
++++
+title = "Rules"
+description = "Every rule fibreplan applies, whether it is a Fehler or a Hinweis in each edition, and its basis in the GIS-Nebenbestimmungen."
+weight = 30
+
+[extra]
+search_title = "GIS-NB network plan rules: errors, warnings and their basis"
++++
+
+A **Fehler** (error) breaks what the GIS-Nebenbestimmungen say: the text, or a table that marks a field for a phase.
+A **Hinweis** (warning) is what reviewers ask about beyond the text, from the authority's checklist for 5.1 or implied
+by 6.0; a warning never makes the command line fail. *Rule* is the name in the JSON report and in the
+[API](https://docs.rs/fibreplan/latest/fibreplan/enum.Rule.html). A dash means the rule does not apply to the edition.
+
+## Submission
+
+| Rule | 5.1 | 6.0 | Basis |
+|---|---|---|---|
+| `NoPlanInPhase` | – | Fehler | 6.0 2.3.1 and 2.3.3: phase 1 is entered on the online platform, phase 3 is the digital construction supervision |
+| `TooLarge` | Fehler | Fehler | 200 MByte (5.1 1.2), 250 MByte (6.0 2.2), unless agreed with the Projektträger |
+| `WrongFormat` | – | Fehler | 6.0 2.2: GeoJSON only |
+| `ExtraFile` | Fehler | Fehler | the archive holds a file that belongs to no layer; a code page file (`.cpg`) is still used to read the text |
+| `PartMissing` | Fehler | – | 5.1 1.2: a Shapefile is SHP, SHX, DBF and PRJ |
+| `Unreadable` | Fehler | Fehler | the file cannot be read as the format it claims |
+| `WrongCrs` | Fehler | Fehler | ETRS89, EPSG:4258 (5.1 1.2); WGS84, EPSG:4326 (6.0 2.2) |
+| `CrsNotStated` | Hinweis | – | no PRJ or `crs`: the system cannot be confirmed. GeoJSON in 6.0 is WGS84 by definition |
+| `OutsideGermany` | Fehler | Fehler | positions outside Germany, nearly always metres where degrees belong |
+| `OtherEdition` | Hinweis | Hinweis | no layer fits the edition checked but the other edition's do: check the edition in the funding decision |
+
+## Layers and fields
+
+| Rule | 5.1 | 6.0 | Basis |
+|---|---|---|---|
+| `UnknownLayer` | Hinweis | Hinweis | a layer that is none of the edition's |
+| `DuplicateLayer` | Fehler | Fehler | one file per layer |
+| `LayerMissing` | Fehler | Fehler | a layer required in the phase: see [Editions](@/docs/editions.md) |
+| `FieldMissing` | Fehler | Fehler | the tables mark the field for the phase |
+| `FieldEmpty` | Hinweis | Hinweis | empty only "in Ausnahmefällen" (5.1 1.2, 6.0 2.2) |
+| `WrongType` | Fehler | Fehler | the type the table gives: text in a number field, a fraction in a whole-number field, a number in a text field (a `plz` as a number loses its leading zero) |
+| `ValueNotAllowed` | Fehler | Fehler | the values the table lists |
+| `ExplanationMissing` | Fehler | Fehler | *Sonstige* (99) needs the field that says what it is; the other conditional fields of [Editions](@/docs/editions.md#conditional-fields) |
+| `DuplicateId` | Fehler | Fehler | each object has its own id (5.1 3.2, 6.0 2.5.2) |
+
+## References
+
+| Rule | 5.1 | 6.0 | Basis |
+|---|---|---|---|
+| `UnknownReference` | Fehler | Fehler | a reference must name an existing id: `id_tech`, `id_netze` (5.1); the auxiliary tables, `b_n_id`, `lr_id`, `endv_id`, `abschn_id` (6.0) |
+| `UnexpectedReference` | Hinweis | – | `id_netze` names something other than a GF-HVt, GF-Vt or HÜP/ApL (checklist) |
+| `ReferenceCycle` | Fehler | Fehler | feeding goes one way: `id_tech` (5.1), 4.3 Bauten_Netztechnik; a duct cannot lie inside itself: 4.10 Leerrohr_Leerrohr |
+| `NotAssigned` | – | Hinweis | a connection in no duct and no trench, or a duct in no trench and no outer duct: implied by 4.7, 4.8, 4.10 and 4.12 |
+| `NotInProjectArea` | – | Hinweis | the `uuid` of an HÜP/ApL or end user is no address of 4.1 |
+| `IdGone` | Hinweis | Hinweis | an id of the previous submission is gone: ids stay for the same object (5.1 3.2, 6.0 2.3). Only with `--before` |
+
+## Geometry
+
+| Rule | 5.1 | 6.0 | Basis |
+|---|---|---|---|
+| `NoGeometry` | Fehler | Fehler | a point or line layer object without geometry |
+| `WrongGeometry` | Fehler | Fehler | a line in a point layer or the other way round |
+| `InvalidGeometry` | Fehler | Fehler | invalid geometries are not accepted, such as a line of one point (6.0 2.2) |
+| `LengthTooShort` | Fehler for `lae_kabel`, Hinweis for `lae_lr` × `anzahl` | Hinweis for `lae_kabel`, `lae_mit` | a length given is at least the line drawn: 5.1 says `lae_kabel` is the cable's length; the rest the text implies (1 % and 1 m allowed for rounding) |
+| `ReserveTooLarge` | Fehler | Fehler | a reserve (`lr_reserv`, `f_a_reserv`) cannot exceed what is there |
+| `LooseEnd` | Hinweis | Hinweis | a line ends neither at a site of Bauten und Netztechnik nor at another line of its layer (checklist) |
+| `HousingMissing` | Hinweis | – | a distributor (art 11–14) without a housing (art 30) at the same place (checklist) |
+| `SeveralConnectionPoints` | Hinweis | Hinweis | several HÜP/ApL (art 16) at the same place (checklist) |
+| `NotAlongRoute` | Hinweis | – | a connection that does not run along a duct or trench, or a duct not along a trench: *Verbindung ohne Leerrohr*, *Versatz* (checklist) |
+| `CheckSkipped` | Hinweis | Hinweis | a plan too large for a check that compares lines: the check is named as left out, never silently passed |
+
+"The same place" is within 2 m. Lengths are measured on the GRS 80 ellipsoid.
+
+## What is not checked
+
+- That ids start at 1 or count up without gaps: the checklist says they need not.
+- The CSV form of phase 1 in 5.1: the online platform produces it.
+- The point clouds, meshes and photos of the digital construction supervision (6.0 2.4): they go through the TKU
+  interface, not into the plan.
+- Whether the network reaches every end user from the PoP, and whether an address exists in an address register.
