@@ -18,11 +18,12 @@ fn stdout(output: &Output) -> String {
 fn exit_codes() {
     let clean = fibreplan(&["-e", "6.0", "-p", "4", "tests/data/plan-6.0.zip"]);
     assert_eq!(clean.status.code(), Some(0), "{}", stdout(&clean));
-    let errors = fibreplan(&["--edition", "6.0", "--phase", "3", "tests/data/plan-6.0.zip"]);
+    // 6.0 phase 3 needs no plan (2.3.3): a warning that says where the data goes.
+    let no_plan = fibreplan(&["--edition", "6.0", "--phase", "3", "tests/data/plan-6.0.zip"]);
+    assert_eq!(no_plan.status.code(), Some(0));
+    assert!(stdout(&no_plan).contains("dBÜ"));
+    let errors = fibreplan(&["--edition=5.1", "--phase=2", "tests/data/incomplete.zip"]);
     assert_eq!(errors.status.code(), Some(1));
-    assert!(stdout(&errors).contains("dBÜ"));
-    let warnings = fibreplan(&["--edition=5.1", "--phase=2", "tests/data/incomplete.zip"]);
-    assert_eq!(warnings.status.code(), Some(1));
     for usage in [
         &["-p", "4", "tests/data/plan.zip"][..],
         &["-e", "5.0", "-p", "4", "tests/data/plan.zip"],
@@ -31,6 +32,7 @@ fn exit_codes() {
         &["-e", "5.1", "-p", "4", "--frobnicate", "tests/data/plan.zip"],
         &["-e", "5.1", "-p", "4", "tests/data/nonexistent.zip"],
         &["-e", "5.1", "-p", "4", "Cargo.toml"],
+        &["-e", "5.1", "-p", "4", "-f", "xml", "tests/data/plan.zip"],
     ] {
         let out = fibreplan(usage);
         assert_eq!(out.status.code(), Some(2), "{usage:?}");
@@ -48,9 +50,49 @@ fn geojson_files_make_one_plan() {
 }
 
 #[test]
+fn loose_shapefile_parts_name_the_zip() {
+    let dir = std::env::temp_dir().join(format!("fibreplan-shp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("3.2.2.1 Trassenbau.shp");
+    std::fs::write(&file, b"").unwrap();
+    let out = fibreplan(&["-e", "5.1", "-p", "4", file.to_str().unwrap()]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("Trassenbau.shp: Teil eines Shapefiles") && stderr.contains("ZIP-Archiv (5.1 1.2)"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn findings_as_geojson() {
+    let out = fibreplan(&["-e", "5.1", "-p", "4", "--format", "geojson", "tests/data/loose-end.zip"]);
+    assert_eq!(out.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["type"], "FeatureCollection");
+    let points = json["features"].as_array().unwrap();
+    assert_eq!(points.len(), 3);
+    for point in points {
+        assert_eq!(point["geometry"]["coordinates"], serde_json::json!([9.504, 51.001]));
+        assert_eq!(point["properties"]["rule"], "LooseEnd");
+        assert_eq!(point["properties"]["object"], 4);
+    }
+}
+
+#[test]
 fn before_and_json() {
-    let out =
-        fibreplan(&["-e", "5.1", "-p", "4", "--json", "-b", "tests/data/plan.zip", "tests/data/plan.zip"]);
+    let out = fibreplan(&[
+        "-e",
+        "5.1",
+        "-p",
+        "4",
+        "-f",
+        "json",
+        "-b",
+        "tests/data/plan.zip",
+        "tests/data/plan.zip",
+    ]);
     assert_eq!(out.status.code(), Some(0));
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(json["findings"].as_array().unwrap().len(), 0);

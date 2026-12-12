@@ -16,8 +16,13 @@ Deutschland liegen, und das Koordinatenreferenzsystem. Hinweise nennen, wonach P
 Leere laufen, Verbindungen ohne Leerrohr, mehrere HÜP/ApL am selben Standort. Alle Regeln mit ihrer Grundlage:
 [Rules](@/docs/rules.md) (englisch).
 
+## Befunde auf der Karte
+
+*Befunde als GeoJSON* speichert jeden Befund als Punkt an seiner Stelle. In QGIS über den Netzplan gelegt und nach
+`severity` eingefärbt, zeigt die Datei, wo etwas zu tun ist.
+
 ## Welche Dateien
 
 Ein ZIP mit Shapefiles (je SHP, SHX, DBF und PRJ) oder GeoJSON-Dateien, oder mehrere GeoJSON-Dateien auf einmal.
-Version 6.0 erlaubt nur GeoJSON. Layer werden an ihren Feldern erkannt, sonst am Abschnitt oder Titel im Dateinamen,
+Shapefiles nur im ZIP; weitere Dateien wie `.cpg` oder `__MACOSX` nennt ein Befund. Version 6.0 erlaubt nur GeoJSON. Layer werden an ihren Feldern erkannt, sonst am Abschnitt oder Titel im Dateinamen,
 etwa `4.9 Leerrohre.geojson`.

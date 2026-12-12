@@ -307,3 +307,108 @@ fn damaged_files_never_panic() {
         flipped[i] ^= 0x5a;
     }
 }
+
+/// A layer without one of its fields, as a GeoJSON writer that leaves out null values exports it.
+fn drop_field(layer: &mut Layer, name: &str) {
+    let fields: std::sync::Arc<[String]> = layer.fields.iter().filter(|f| *f != name).cloned().collect();
+    for feature in &mut layer.features {
+        let mut copy = fibreplan::Feature::new(fields.clone());
+        for field in fields.iter() {
+            copy.set(field, feature.get(field).clone());
+        }
+        copy.geometry = feature.geometry.take();
+        *feature = copy;
+    }
+    layer.fields = fields;
+}
+
+/// A duct kind that is a bundle (`Need::If` for `lr_anzahl`).
+const BUNDLE: i64 = 11;
+
+#[test]
+fn a_layer_with_an_id_as_well_is_recognised() {
+    let mut plan = plan();
+    // QGIS adds an `id` to every feature.
+    let ducts = layer(&mut plan, LayerKind::Ducts);
+    ducts.fields = ducts.fields.iter().cloned().chain(["id".to_string()]).collect();
+    for (i, f) in ducts.features.iter_mut().enumerate() {
+        f.set("id", Value::Integer(i as i64 + 1));
+    }
+    assert!(plan.layers.iter().any(|l| l.has("id") && l.kind(V) == Some(LayerKind::Ducts)));
+    let report = run(&plan, Phase::FinalReport);
+    assert!(report.findings.is_empty(), "{report}");
+}
+
+#[test]
+fn a_conditional_field_left_out_of_every_feature() {
+    let mut plan = plan();
+    // No duct is a bundle: a writer that drops nulls leaves lr_anzahl and lr_reserv out of the file.
+    for f in &mut layer(&mut plan, LayerKind::Ducts).features {
+        f.set("lr_art", Value::Integer(2));
+    }
+    drop_field(layer(&mut plan, LayerKind::Ducts), "lr_anzahl");
+    drop_field(layer(&mut plan, LayerKind::Ducts), "lr_reserv");
+    let report = run(&plan, Phase::FinalReport);
+    assert!(report.findings.is_empty(), "{report}");
+    // Where the condition holds, the field is empty, not missing.
+    set(&mut plan, LayerKind::Ducts, 0, "lr_art", Value::Integer(BUNDLE));
+    let report = run(&plan, Phase::FinalReport);
+    let got: Vec<_> = report.findings.iter().map(|f| (f.rule, f.field.as_deref())).collect();
+    assert!(got.contains(&(Rule::FieldEmpty, Some("lr_anzahl"))), "{report}");
+    assert!(!got.iter().any(|(r, _)| *r == Rule::FieldMissing), "{report}");
+}
+
+#[test]
+fn an_explanation_only_in_the_phases_marked() {
+    let mut plan = plan();
+    set(&mut plan, LayerKind::Ducts, 0, "lr_art", Value::Integer(99));
+    set(&mut plan, LayerKind::Ducts, 0, "lr_sonst", Value::Null);
+    let explained = |phase| run(&plan, phase).findings.iter().any(|f| f.rule == Rule::ExplanationMissing);
+    assert!(!explained(Phase::Planning));
+    assert!(explained(Phase::FinalReport));
+}
+
+#[test]
+fn the_text_null_is_empty() {
+    let mut plan = plan();
+    set(&mut plan, LayerKind::Facilities, 0, "lagegenau", Value::text("NULL"));
+    let report = run(&plan, Phase::FinalReport);
+    assert_eq!(rules(&report), [(Rule::FieldEmpty, Some("lagegenau"), vec![0])], "{report}");
+}
+
+#[test]
+fn a_cable_in_a_trench_and_a_duct() {
+    let mut plan = plan();
+    let in_duct = layer(&mut plan, LayerKind::ConnectionDucts).features[0].get("verb_id").clone();
+    let direct = layer(&mut plan, LayerKind::TrenchConnections);
+    direct.fields = vec!["abschn_id".to_string(), "verb_id".to_string()].into();
+    let mut row = fibreplan::Feature::new(direct.fields.clone());
+    row.set("abschn_id", Value::text("T-1"));
+    row.set("verb_id", in_duct);
+    direct.features.push(row);
+    let report = run(&plan, Phase::FinalReport);
+    let found = report.findings.iter().find(|f| f.rule == Rule::CableInTrenchAndDuct).expect("finding");
+    assert_eq!(found.severity, Severity::Warning);
+    assert!(found.message.ends_with("(2.5.4)"));
+}
+
+#[test]
+fn cycles_cite_the_direction() {
+    let mut plan = plan();
+    let links = layer(&mut plan, LayerKind::FacilityLinks);
+    let mut back = links.features[0].clone();
+    back.set("bn_id_auf", Value::text("BN-4"));
+    back.set("bn_id_an", Value::text("BN-1"));
+    links.features.push(back);
+    let report = run(&plan, Phase::FinalReport);
+    assert!(report.findings.iter().all(|f| f.severity == Severity::Error && f.message.ends_with("(2.5.3)")));
+}
+
+#[test]
+fn a_resilient_facility_with_an_unknown_id_is_a_warning() {
+    let mut plan = plan();
+    set(&mut plan, LayerKind::ResilientFacilities, 0, "b_n_id", Value::text("BN-99"));
+    let report = run(&plan, Phase::FinalReport);
+    assert_eq!(rules(&report), [(Rule::UnknownReference, Some("b_n_id"), vec![0])], "{report}");
+    assert_eq!(report.findings[0].severity, Severity::Warning);
+}

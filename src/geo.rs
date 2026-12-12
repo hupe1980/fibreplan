@@ -70,18 +70,28 @@ pub(crate) fn in_germany(c: Coord) -> bool {
     (5.5..=15.6).contains(&c.x) && (47.2..=55.1).contains(&c.y)
 }
 
-/// Positions near each other, found through a grid of cells about 100 m wide.
+/// Positions near each other, found through a grid of cells 7 to 11 m wide: a look-up within [`SAME_PLACE`]
+/// (2 m) meets nine cells, so even a dense town centre leaves few candidates.
+///
+/// [`SAME_PLACE`]: crate::SAME_PLACE
 pub(crate) struct Grid<T> {
     cells: std::collections::HashMap<(i64, i64), Vec<(Coord, T)>>,
 }
 
+/// The cell of [`Segments`], in degrees: about 70 by 110 m in Germany.
 const CELL: f64 = 0.001;
+/// The cell of [`Grid`], in degrees: about 7 by 11 m in Germany.
+const POINT_CELL: f64 = 0.0001;
 
 /// The most positions one look-up of [`Grid::near`] examines.
 const CANDIDATES: usize = 4096;
 
 fn cell(c: Coord) -> (i64, i64) {
-    ((c.x / CELL).floor() as i64, (c.y / CELL).floor() as i64)
+    cell_of(c, CELL)
+}
+
+fn cell_of(c: Coord, size: f64) -> (i64, i64) {
+    ((c.x / size).floor() as i64, (c.y / size).floor() as i64)
 }
 
 impl<T> Grid<T> {
@@ -90,15 +100,15 @@ impl<T> Grid<T> {
     }
 
     pub(crate) fn insert(&mut self, c: Coord, value: T) {
-        self.cells.entry(cell(c)).or_default().push((c, value));
+        self.cells.entry(cell_of(c, POINT_CELL)).or_default().push((c, value));
     }
 
     /// Everything within `metres` of `c`; `metres` must stay well below the cell width.
     ///
-    /// At most [`CANDIDATES`] positions are looked at: a real plan never has that many within a hundred metres, and a
+    /// At most [`CANDIDATES`] positions are looked at: a real plan never has that many within twenty metres, and a
     /// crafted one with a million points at one place stays linear.
     pub(crate) fn near(&self, c: Coord, metres: f64) -> impl Iterator<Item = &T> {
-        let (cx, cy) = cell(c);
+        let (cx, cy) = cell_of(c, POINT_CELL);
         (cx - 1..=cx + 1)
             .flat_map(move |x| (cy - 1..=cy + 1).map(move |y| (x, y)))
             .filter_map(|k| self.cells.get(&k))
@@ -209,6 +219,19 @@ impl Segments {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dense_area_hides_no_neighbour() {
+        // 5,000 vertices within 100 m, and the one 1 m away from the look-up is found.
+        let mut grid = Grid::new();
+        for i in 0..5_000 {
+            let f = f64::from(i);
+            grid.insert(Coord { x: 9.5 + (f % 70.0) * 0.00001, y: 51.0 + (f / 70.0).floor() * 0.00001 }, i);
+        }
+        let probe = Coord { x: 9.5007, y: 51.0007 };
+        grid.insert(Coord { x: 9.50071, y: 51.0007 }, 99_999);
+        assert!(grid.near(probe, 2.0).any(|&i| i == 99_999));
+    }
 
     #[test]
     fn known_distances() {

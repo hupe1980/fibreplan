@@ -87,3 +87,75 @@ fn never_says_accepted() {
         }
     }
 }
+
+fn loose_end() -> fibreplan::Report {
+    let plan = Plan::from_zip(include_bytes!("data/loose-end.zip")).unwrap();
+    check(&plan, Edition::V5_1, Phase::FinalReport)
+}
+
+#[test]
+fn one_place_in_three_layers_has_one_position() {
+    let report = loose_end();
+    let positions: Vec<_> = report.findings.iter().map(|f| f.features[0].position).collect();
+    assert_eq!(positions.len(), 3, "{report}");
+    assert!(positions.iter().all(|p| *p == Some(fibreplan::Coord { x: 9.504, y: 51.001 })));
+    let kinds: Vec<_> = report.findings.iter().map(|f| f.kind.unwrap()).collect();
+    assert_eq!(kinds, [LayerKind::Trenches, LayerKind::Ducts, LayerKind::Connections]);
+}
+
+#[test]
+fn a_line_loose_at_both_ends_is_named_twice() {
+    let mut plan = Plan::from_zip(include_bytes!("data/loose-end.zip")).unwrap();
+    let trenches =
+        plan.layers.iter_mut().find(|l| l.kind(Edition::V5_1) == Some(LayerKind::Trenches)).unwrap();
+    let a = fibreplan::Coord { x: 9.51, y: 51.01 };
+    let b = fibreplan::Coord { x: 9.511, y: 51.01 };
+    trenches.features[3].geometry = Some(fibreplan::Geometry::Lines(vec![vec![a, b]]));
+    let report = check(&plan, Edition::V5_1, Phase::FinalReport);
+    let trench = report.findings.iter().find(|f| f.kind == Some(LayerKind::Trenches)).unwrap();
+    let ends: Vec<_> = trench.features.iter().map(|r| (r.index, r.position)).collect();
+    assert_eq!(ends, [(3, Some(a)), (3, Some(b))]);
+}
+
+#[test]
+fn positions_in_json_and_geojson() {
+    let report = loose_end();
+    let json: serde_json::Value = serde_json::from_str(&report.to_json()).unwrap();
+    assert_eq!(json["findings"][0]["features"][0]["position"], serde_json::json!([9.504, 51.001]));
+    let points: serde_json::Value = serde_json::from_str(&report.to_geojson()).unwrap();
+    assert_eq!(points["type"], "FeatureCollection");
+    let first = &points["features"][0];
+    assert_eq!(first["geometry"], serde_json::json!({"type": "Point", "coordinates": [9.504, 51.001]}));
+    assert_eq!(first["properties"]["severity"], "warning");
+    assert_eq!(first["properties"]["section"], "3.2.2.1");
+    assert_eq!(first["properties"]["layer"], "Trassenbau");
+    assert_eq!(first["properties"]["object"], 4);
+    assert_eq!(first["properties"]["id"], "4");
+}
+
+#[test]
+fn geojson_leaves_out_what_has_no_place_in_germany() {
+    // Findings of tables, of the whole layer, and positions in metres have no point.
+    let mut plan = plan();
+    let users = plan.layers.iter_mut().find(|l| l.kind(Edition::V6_0) == Some(LayerKind::EndUsers)).unwrap();
+    users.features[0].geometry =
+        Some(fibreplan::Geometry::Points(vec![fibreplan::Coord { x: 512_345.0, y: 5_650_000.0 }]));
+    let links =
+        plan.layers.iter_mut().find(|l| l.kind(Edition::V6_0) == Some(LayerKind::FacilityLinks)).unwrap();
+    links.features[0].set("bn_id_auf", Value::text("BN-99"));
+    let report = check(&plan, Edition::V6_0, Phase::FinalReport);
+    assert!(report.findings.len() >= 2, "{report}");
+    let points: serde_json::Value = serde_json::from_str(&report.to_geojson()).unwrap();
+    assert_eq!(points["features"].as_array().unwrap().len(), 0, "{}", report.to_geojson());
+}
+
+#[test]
+fn text_shows_positions_only_for_places() {
+    let mut plan = plan();
+    let facilities =
+        plan.layers.iter_mut().find(|l| l.kind(Edition::V6_0) == Some(LayerKind::Facilities)).unwrap();
+    facilities.features[0].set("lagegenau", Value::Null);
+    let text = check(&plan, Edition::V6_0, Phase::FinalReport).to_string();
+    assert!(!text.contains(" bei "), "{text}");
+    assert!(loose_end().to_string().contains("Objekt 4 (id 4) bei 9.504000, 51.001000"));
+}

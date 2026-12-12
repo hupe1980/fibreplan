@@ -16,15 +16,15 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 
 | Rule | 5.1 | 6.0 | Basis |
 |---|---|---|---|
-| `NoPlanInPhase` | – | Fehler | 6.0 2.3.1 and 2.3.3: phase 1 is entered on the online platform, phase 3 is the digital construction supervision |
+| `NoPlanInPhase` | – | Hinweis | 6.0 2.3.1 and 2.3.3: phase 1 is entered on the online platform, phase 3 is the digital construction supervision; a plan is not required |
 | `TooLarge` | Fehler | Fehler | 200 MByte (5.1 1.2), 250 MByte (6.0 2.2), unless agreed with the Projektträger |
 | `WrongFormat` | – | Fehler | 6.0 2.2: GeoJSON only |
-| `ExtraFile` | Fehler | Fehler | the archive holds a file that belongs to no layer; a code page file (`.cpg`) is still used to read the text |
+| `ExtraFile` | Fehler | Hinweis | 5.1 1.2: "In diesem Archiv dürfen sich keine weiteren Dateien befinden"; 6.0 has no such rule. One finding names the files: `.cpg`, `.qmd`, `.sbn`, `.shp.xml`, macOS copies (`__MACOSX`, `._*`). A `.cpg` is still used to read the text |
 | `PartMissing` | Fehler | – | 5.1 1.2: a Shapefile is SHP, SHX, DBF and PRJ |
 | `Unreadable` | Fehler | Fehler | the file cannot be read as the format it claims |
 | `WrongCrs` | Fehler | Fehler | ETRS89, EPSG:4258 (5.1 1.2); WGS84, EPSG:4326 (6.0 2.2) |
 | `CrsNotStated` | Hinweis | – | no PRJ or `crs`: the system cannot be confirmed. GeoJSON in 6.0 is WGS84 by definition |
-| `OutsideGermany` | Fehler | Fehler | positions outside Germany, nearly always metres where degrees belong |
+| `OutsideGermany` | Fehler / Hinweis | Fehler / Hinweis | a Fehler when positions are no degrees (nearly always metres: not the required system); a Hinweis for degrees outside Germany |
 | `OtherEdition` | Hinweis | Hinweis | no layer fits the edition checked but the other edition's do: check the edition in the funding decision |
 
 ## Layers and fields
@@ -45,11 +45,12 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 
 | Rule | 5.1 | 6.0 | Basis |
 |---|---|---|---|
-| `UnknownReference` | Fehler | Fehler | a reference must name an existing id: `id_tech`, `id_netze` (5.1); the auxiliary tables, `b_n_id`, `lr_id`, `endv_id`, `abschn_id` (6.0) |
+| `UnknownReference` | Fehler | Fehler | a reference must name an existing id: `id_tech`, `id_netze` (5.1); the auxiliary tables, `b_n_id`, `lr_id`, `endv_id`, `abschn_id` (6.0). A Hinweis for `b_n_id` in 4.4, which the table calls the object's own id |
 | `UnexpectedReference` | Hinweis | – | `id_netze` names something other than a GF-HVt, GF-Vt or HÜP/ApL (checklist) |
-| `ReferenceCycle` | Fehler | Fehler | feeding goes one way: `id_tech` (5.1), 4.3 Bauten_Netztechnik; a duct cannot lie inside itself: 4.10 Leerrohr_Leerrohr |
+| `ReferenceCycle` | Hinweis | Fehler | references in a circle: who feeds whom (5.1 `id_tech`, 6.0 4.3), which duct lies in which (6.0 4.10). 6.0 asks for a clear direction (2.5.3, 2.5.4); 5.1 does not say so |
 | `NotAssigned` | – | Hinweis | a connection in no duct and no trench, or a duct in no trench and no outer duct: implied by 4.7, 4.8, 4.10 and 4.12 |
 | `NotInProjectArea` | – | Hinweis | the `uuid` of an HÜP/ApL or end user is no address of 4.1 |
+| `CableInTrenchAndDuct` | – | Hinweis | a connection in both 4.7 Trasse_Verbindung and 4.12 Verbindung_Leerrohr: 4.7 "ist nicht für Kabel zu verwenden, die innerhalb eines Leerrohres geführt werden" (2.5.4); a cable may run partly in a duct |
 | `IdGone` | Hinweis | Hinweis | an id of the previous submission is gone: ids stay for the same object (5.1 3.2, 6.0 2.3). Only with `--before` |
 
 ## Geometry
@@ -67,7 +68,9 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 | `NotAlongRoute` | Hinweis | – | a connection that does not run along a duct or trench, or a duct not along a trench: *Verbindung ohne Leerrohr*, *Versatz* (checklist) |
 | `CheckSkipped` | Hinweis | Hinweis | a plan too large for a check that compares lines: the check is named as left out, never silently passed |
 
-"The same place" is within 2 m. Lengths are measured on the GRS 80 ellipsoid.
+"The same place" is within 2 m. Lengths are measured on the GRS 80 ellipsoid. Findings about a place (`LooseEnd`,
+`HousingMissing`, `SeveralConnectionPoints`, `NotAlongRoute`, `OutsideGermany`) show each object's position in the
+text; every object with a geometry carries it in the JSON and the [findings GeoJSON](@/docs/command-line.md#findings-in-a-gis).
 
 ## What is not checked
 

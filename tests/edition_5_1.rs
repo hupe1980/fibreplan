@@ -180,6 +180,8 @@ fn feeding_must_not_go_in_circles() {
     set(&mut plan, LayerKind::Facilities, 3, "id_tech", Value::Integer(5));
     let report = run(&plan, Phase::FinalReport);
     assert_eq!(rules(&plan, Phase::FinalReport), [(Rule::ReferenceCycle, vec![3, 4])], "{report}");
+    // 5.1 does not say the direction must be clear: a warning.
+    assert!(report.findings.iter().all(|f| f.severity == fibreplan::Severity::Warning));
     set(&mut plan, LayerKind::Facilities, 3, "id_tech", Value::Integer(0));
     assert_eq!(rules(&plan, Phase::FinalReport), [(Rule::UnknownReference, vec![3])]);
 }
@@ -248,6 +250,20 @@ fn geometry() {
             // Without those two trenches the first two ducts run along none.
             (Rule::NotAlongRoute, vec![0, 1]),
         ]
+    );
+    // Metres are an error and say where; degrees across the border are a warning.
+    let report = run(&plan, Phase::FinalReport);
+    let metres = &report.findings[0];
+    assert_eq!(metres.severity, fibreplan::Severity::Error);
+    assert_eq!(metres.features[0].position, Some(Coord { x: 512_345.0, y: 5_650_000.0 }));
+    assert!(report.to_string().contains("Objekt 1 bei 512345.00, 5650000.00"), "{report}");
+    layer(&mut plan, LayerKind::EndUsers).features[0].geometry =
+        Some(Geometry::Points(vec![Coord { x: 19.94, y: 50.06 }]));
+    let report = run(&plan, Phase::FinalReport);
+    let abroad = report.findings.iter().find(|f| f.rule == Rule::OutsideGermany).unwrap();
+    assert_eq!(
+        (abroad.severity, abroad.message.as_str()),
+        (fibreplan::Severity::Warning, "Koordinaten außerhalb Deutschlands")
     );
 }
 

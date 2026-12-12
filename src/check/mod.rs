@@ -38,13 +38,14 @@ impl fmt::Display for Severity {
 #[non_exhaustive]
 pub enum Rule {
     /// Checked in a phase without a network plan: 6.0 phase 1 (online platform) and phase 3 (digital construction
-    /// supervision).
+    /// supervision). Warning.
     NoPlanInPhase,
     /// The submission is larger than the edition allows: 200 MByte (5.1), 250 MByte (6.0).
     TooLarge,
     /// A Shapefile where edition 6.0 allows only GeoJSON.
     WrongFormat,
-    /// The archive holds a file that is not part of a layer.
+    /// The archive holds files that are part of no layer, a `.cpg` among them: an error in 5.1 (1.2), a warning in
+    /// 6.0. One finding names them all.
     ExtraFile,
     /// A Shapefile lacks one of SHP, SHX, DBF and PRJ.
     PartMissing,
@@ -54,7 +55,8 @@ pub enum Rule {
     WrongCrs,
     /// A layer states no coordinate system (5.1). Warning.
     CrsNotStated,
-    /// Positions outside Germany: usually metres where degrees belong.
+    /// Positions outside Germany: an error when they are no degrees (usually metres), a warning when they are degrees
+    /// of another country.
     OutsideGermany,
     /// No layer fits the edition checked, but the other edition's do. Warning.
     OtherEdition,
@@ -80,12 +82,15 @@ pub enum Rule {
     UnknownReference,
     /// `id_netze` names something other than an HÜP/ApL, GF-Vt or GF-HVt (5.1). Warning.
     UnexpectedReference,
-    /// References that lead in a circle: who feeds whom, which duct lies in which.
+    /// References that lead in a circle: who feeds whom, which duct lies in which. An error in 6.0, which asks for a
+    /// clear direction (2.5.3, 2.5.4); a warning in 5.1.
     ReferenceCycle,
     /// A connection or duct that no auxiliary table places in a duct or trench (6.0). Warning.
     NotAssigned,
     /// A `uuid` that is no address of the project area (6.0). Warning.
     NotInProjectArea,
+    /// A connection in both Trasse_Verbindung and Verbindung_Leerrohr (6.0 2.5.4). Warning.
+    CableInTrenchAndDuct,
     /// A feature without geometry.
     NoGeometry,
     /// A line in a point layer or the other way round.
@@ -115,32 +120,43 @@ impl Rule {
     fn severity(self, edition: Edition) -> Severity {
         use Rule::*;
         match self {
-            CrsNotStated
+            NoPlanInPhase
+            | CrsNotStated
             | OtherEdition
             | UnknownLayer
             | FieldEmpty
             | UnexpectedReference
             | NotAssigned
             | NotInProjectArea
+            | CableInTrenchAndDuct
             | LooseEnd
             | HousingMissing
             | SeveralConnectionPoints
             | NotAlongRoute
             | CheckSkipped
             | IdGone => Severity::Warning,
-            LengthTooShort if edition == Edition::V6_0 => Severity::Warning,
+            LengthTooShort | ExtraFile if edition == Edition::V6_0 => Severity::Warning,
             _ => Severity::Error,
         }
+    }
+
+    /// Whether the finding is about a place, so the text names the position of each feature.
+    pub fn is_about_place(self) -> bool {
+        use Rule::*;
+        matches!(self, LooseEnd | SeveralConnectionPoints | HousingMissing | NotAlongRoute | OutsideGermany)
     }
 }
 
 /// A feature a finding names.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FeatureRef {
     /// The position in the layer, counted from 0.
     pub index: usize,
     /// The value of the layer's id field (`id`, `b_n_id`, `uuid` …), if it has one.
     pub id: Option<String>,
+    /// Where the finding is, as in the file (x longitude, y latitude): the loose end of a line, the point of a point
+    /// feature, otherwise the first position of the line. `None` for tables.
+    pub position: Option<Coord>,
 }
 
 impl fmt::Display for FeatureRef {
@@ -150,6 +166,20 @@ impl fmt::Display for FeatureRef {
             write!(f, " (id {})", Clean(id))?;
         }
         Ok(())
+    }
+}
+
+/// A position as text: `9.500000, 51.000000`; two decimals for values outside degrees, such as metres.
+pub(crate) struct Place(pub(crate) Coord);
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Coord { x, y } = self.0;
+        if x.abs() <= 180.0 && y.abs() <= 90.0 {
+            write!(f, "{x:.6}, {y:.6}")
+        } else {
+            write!(f, "{x:.2}, {y:.2}")
+        }
     }
 }
 
@@ -229,9 +259,13 @@ impl fmt::Display for Finding {
         }
         write!(f, ": {}", Clean(&self.message))?;
         const SHOWN: usize = 5;
+        let place = self.rule.is_about_place();
         for (i, feature) in self.features.iter().take(SHOWN).enumerate() {
             f.write_str(if i == 0 { " – " } else { ", " })?;
             write!(f, "{feature}")?;
+            if let (true, Some(position)) = (place, feature.position) {
+                write!(f, " bei {}", Place(position))?;
+            }
         }
         if self.features.len() > SHOWN {
             write!(f, " und {} weitere", self.features.len() - SHOWN)?;
@@ -351,6 +385,22 @@ impl<'a> At<'a> {
         feature: Option<usize>,
         message: impl Into<String>,
     ) -> Finding {
+        let features = feature.map(|i| self.feature_ref(i, None)).into_iter().collect();
+        self.with(rule, field, features, message)
+    }
+
+    /// A finding about one feature at a given position, such as a line end.
+    fn finding_at(&self, rule: Rule, feature: usize, position: Coord, message: impl Into<String>) -> Finding {
+        self.with(rule, None, vec![self.feature_ref(feature, Some(position))], message)
+    }
+
+    fn with(
+        &self,
+        rule: Rule,
+        field: Option<&str>,
+        features: Vec<FeatureRef>,
+        message: impl Into<String>,
+    ) -> Finding {
         Finding {
             rule,
             severity: rule.severity(self.edition),
@@ -358,18 +408,22 @@ impl<'a> At<'a> {
             section: self.kind.section(self.edition),
             layer: Some(self.layer.name.clone()),
             field: field.map(str::to_string),
-            features: feature.map(|i| self.feature_ref(i)).into_iter().collect(),
+            features,
             message: message.into(),
         }
     }
 
-    fn feature_ref(&self, index: usize) -> FeatureRef {
+    /// The feature at `index`, with `position` or else the first position of its geometry.
+    fn feature_ref(&self, index: usize, position: Option<Coord>) -> FeatureRef {
+        let feature = self.layer.features.get(index);
         let id = self
             .kind
             .id_field(self.edition)
-            .and_then(|f| self.layer.features.get(index).map(|feature| feature.get(f)))
+            .and_then(|f| feature.map(|feature| feature.get(f)))
             .and_then(id_key);
-        FeatureRef { index, id }
+        let position = position
+            .or_else(|| feature.and_then(|f| f.geometry.as_ref()).and_then(|g| g.coords().next().copied()));
+        FeatureRef { index, id, position }
     }
 
     fn column(&self, field: &str) -> Option<usize> {
@@ -415,10 +469,17 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
                  ihre Daten gehen über die TKU-Schnittstelle"
             }
         };
-        out.push(Finding::new(Rule::NoPlanInPhase, message));
+        out.push(Finding::new(Rule::NoPlanInPhase, message).warning());
         return out.into_report(edition, phase);
     }
+    if let Some(finding) = extra_files(plan, edition) {
+        out.push(finding);
+    }
     for note in &plan.notes {
+        // 6.0 allows no Shapefile at all: its parts are not counted.
+        if edition == Edition::V6_0 && note.rule == Rule::PartMissing {
+            continue;
+        }
         let mut note = note.clone();
         note.severity = note.rule.severity(edition);
         out.push(note);
@@ -487,6 +548,34 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
     out.into_report(edition, phase)
 }
 
+/// The most extra files a finding names; the rest are counted.
+const EXTRA_FILES_NAMED: usize = 20;
+
+/// One finding for the files of the archives that belong to no layer: an error in 5.1 (1.2), a warning in 6.0, which
+/// says nothing about other files.
+fn extra_files(plan: &Plan, edition: Edition) -> Option<Finding> {
+    let total = plan.extra_files.len() + usize::from(plan.macos_files > 0);
+    if total == 0 {
+        return None;
+    }
+    let mut list = plan.extra_files.iter().take(EXTRA_FILES_NAMED).cloned().collect::<Vec<_>>().join(", ");
+    let rest = plan.extra_files.len().saturating_sub(EXTRA_FILES_NAMED);
+    if rest > 0 {
+        list.push_str(&format!(" und {rest} weitere"));
+    }
+    if plan.macos_files > 0 {
+        let macos = "Metadaten von macOS (__MACOSX, ._*, .DS_Store), die beim Packen auf dem Mac entstehen";
+        list = if list.is_empty() { macos.to_string() } else { format!("{list}; {macos}") };
+    }
+    let message = match edition {
+        Edition::V5_1 => format!("im Archiv dürfen sich keine weiteren Dateien befinden (1.2): {list}"),
+        Edition::V6_0 => format!("weitere Dateien im Archiv, nicht geprüft: {list}"),
+    };
+    let mut finding = Finding::new(Rule::ExtraFile, message);
+    finding.severity = Rule::ExtraFile.severity(edition);
+    Some(finding)
+}
+
 fn missing_layers(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, phase: Phase, out: &mut Findings) {
     for &kind in edition.kinds() {
         if kind.required_in(edition, phase) && !layers.contains_key(&kind) {
@@ -531,10 +620,19 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
     }
 
     let fields = kind.fields(edition);
-    // GeoJSON names its fields only in its features: an empty one cannot lack any.
-    let knows_fields = layer.format == Format::Shapefile || !layer.features.is_empty();
+    // GeoJSON names its fields only in its features: an empty one cannot lack any, and a writer that leaves out null
+    // values drops a conditional field from every feature where it does not apply.
+    let schema = layer.format == Format::Shapefile;
+    let knows_fields = schema || !layer.features.is_empty();
+    let conditional =
+        |need: Need| matches!(need, Need::If { .. } | Need::Unless { .. } | Need::Explains { .. });
     for field in fields {
-        if knows_fields && field.required_in(phase) && field.need != Need::CsvOnly && !layer.has(field.name) {
+        if knows_fields
+            && field.required_in(phase)
+            && field.need != Need::CsvOnly
+            && !(conditional(field.need) && !schema)
+            && !layer.has(field.name)
+        {
             out.push(at.finding(
                 Rule::FieldMissing,
                 Some(field.name),
@@ -568,7 +666,8 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
             let value = feature.at(column);
             let holds = |values: &[i64]| integer(feature.at(condition)).is_some_and(|v| values.contains(&v));
             if value.is_empty() {
-                if column.is_none() {
+                // A missing column is a missing field, reported once above; in GeoJSON a conditional one is empty.
+                if column.is_none() && (schema || !conditional(field.need)) {
                     continue;
                 }
                 let message = match field.need {
@@ -579,7 +678,7 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
                     Need::Unless { values, .. } if field.required_in(phase) && !holds(values) => {
                         Some(empty.to_string())
                     }
-                    Need::Explains { field: other, value } if holds(&[value]) => {
+                    Need::Explains { field: other, value } if field.required_in(phase) && holds(&[value]) => {
                         out.push(at.finding(
                             Rule::ExplanationMissing,
                             Some(field.name),
@@ -689,19 +788,23 @@ fn check_geometry(at: &At<'_>, i: usize, feature: &Feature, out: &mut Findings) 
             return;
         }
     }
+    let system = match at.edition {
+        Edition::V5_1 => "ETRS89 (1.2)",
+        Edition::V6_0 => "WGS84 (2.2)",
+    };
     if geometry.coords().any(|c| !c.x.is_finite() || !c.y.is_finite()) {
         out.push(at.finding(Rule::InvalidGeometry, None, Some(i), "Koordinate ist keine endliche Zahl"));
-    } else if geometry.coords().any(|c| !geo::in_germany(*c)) {
-        let system = match at.edition {
-            Edition::V5_1 => "ETRS89",
-            Edition::V6_0 => "WGS84",
-        };
-        out.push(at.finding(
+    } else if let Some(&c) = geometry.coords().find(|c| c.x.abs() > 180.0 || c.y.abs() > 90.0) {
+        // Metres where degrees belong: the coordinate system the edition requires is not used.
+        out.push(at.finding_at(
             Rule::OutsideGermany,
-            None,
-            Some(i),
-            format!("Koordinaten außerhalb Deutschlands: verlangt sind Längen- und Breitengrade in {system}"),
+            i,
+            c,
+            format!("keine Längen- und Breitengrade (eher Meter): verlangt sind Grad in {system}"),
         ));
+    } else if let Some(&c) = geometry.coords().find(|c| !geo::in_germany(**c)) {
+        // Degrees, but not in Germany: a mistake or a handover across the border, which the text does not forbid.
+        out.push(at.finding_at(Rule::OutsideGermany, i, c, "Koordinaten außerhalb Deutschlands").warning());
     }
 }
 

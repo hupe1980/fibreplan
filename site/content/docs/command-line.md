@@ -1,6 +1,6 @@
 +++
 title = "Command line"
-description = "fibreplan on the command line: options, exit status, JSON output, and a check in CI."
+description = "fibreplan on the command line: options, exit status, JSON, findings as GeoJSON for QGIS, and a check in CI."
 weight = 40
 
 [extra]
@@ -18,7 +18,7 @@ It needs Rust 1.88 or newer and builds without C.
 ## Usage
 
 ```text
-fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--json] <plan>...
+fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] <plan>...
 ```
 
 | Option | Meaning |
@@ -26,11 +26,12 @@ fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--json] <plan>
 | `-e`, `--edition` | the edition of the GIS-Nebenbestimmungen: `5.1` or `6.0`. Required: the funding decision names it |
 | `-p`, `--phase` | 1 Markterkundung, 2 Planung, 3 Zwischennachweis, 4 Verwendungsnachweis. Required |
 | `-b`, `--before` | the previous submission: every id that is gone becomes a warning. Repeat it for a plan of several files |
-| `--json` | the report as JSON instead of text |
+| `-f`, `--format` | `text` (default), `json` (the report), `geojson` (the findings as points for a GIS) |
 | `-h`, `--help` | the help |
 | `-V`, `--version` | the version and the editions it knows |
 
-A plan is one ZIP (Shapefiles or GeoJSON), or several GeoJSON files that together make one plan:
+A plan is one ZIP (Shapefiles or GeoJSON), or several GeoJSON files that together make one plan. Shapefiles only
+come in a ZIP, as 5.1 1.2 requires; a loose `.shp` is refused with that hint.
 
 ```sh
 fibreplan -e 5.1 -p 3 zwischennachweis-2026.zip
@@ -42,7 +43,7 @@ fibreplan -e 6.0 -p 4 --before planung.zip verwendungsnachweis.zip
 
 | Status | Meaning |
 |---|---|
-| 0 | no *Fehler*; there may be *Hinweise* |
+| 0 | no *Fehler*; there may be *Hinweise*, such as 6.0 phases 1 and 3, which have no plan |
 | 1 | at least one *Fehler* |
 | 2 | a usage error, or a file that cannot be read |
 
@@ -51,15 +52,16 @@ A usage error names what is wrong and the usage line:
 ```text
 $ fibreplan -p 4 netzplan.zip
 fibreplan: --edition is required: 5.1 or 6.0 (the funding decision names it)
-Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--json] <plan>...
+Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] <plan>...
 Try 'fibreplan --help' for more.
 ```
 
 ## JSON
 
-`--json` writes one object: English keys, German messages. Errors come before warnings. A finding names its layer by
-its kind, its section and title in the edition, and its file name without extension; objects by their position
-(from 0) and their id.
+`--format json` writes one object: English keys, German messages. Errors come before warnings. A finding names its
+layer by its kind, its section and title in the edition, and its file name without extension; each object by its
+position in the layer (`index`, from 0), its id, and where the finding is (`position`, longitude and latitude as in
+the file; `null` for tables).
 
 ```json
 {
@@ -79,7 +81,7 @@ its kind, its section and title in the edition, and its file name without extens
       },
       "field": "v_a_sonst",
       "message": "bei verb_art 99 (Sonstige) ist anzugeben, worum es sich handelt",
-      "features": [{ "index": 1, "id": "V-2" }]
+      "features": [{ "index": 1, "id": "V-2", "position": [9.502, 51.0] }]
     }
   ]
 }
@@ -87,6 +89,20 @@ its kind, its section and title in the edition, and its file name without extens
 
 `rule` is one of the names on [Rules](@/docs/rules.md); `layer` and `field` are `null` when a finding concerns the
 whole plan. The same object comes from `Report::to_json` in Rust and from *Bericht als JSON* in the checker.
+
+## Findings in a GIS
+
+`--format geojson` writes the findings as points: one per object, at the place the finding is about (a loose line end,
+a site, the start of a line). Open it in QGIS over the plan and style it by `severity`:
+
+```sh
+fibreplan -e 5.1 -p 4 -f geojson netzplan.zip > befunde.geojson
+```
+
+Each point carries `severity`, `rule`, `section`, `layer`, `file`, `field`, `message`, `object` (counted from 1, as in
+the text) and `id`. Findings without a place, such as a missing layer, are left out. When trench, duct and cable end at
+the same loose point, their three findings share one position. The checker offers the same file as *Befunde als
+GeoJSON*; `Report::to_geojson` in Rust.
 
 ## In CI
 

@@ -13,6 +13,8 @@ use crate::Error;
 use crate::plan::{Coord, Crs, Feature, Format, Geometry, Layer, Value};
 
 pub(crate) fn read(name: &str, bytes: &[u8]) -> Result<Layer, Error> {
+    // Windows tools write a byte order mark; RFC 8259 lets a reader ignore it.
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let mut builder = Builder::default();
     let mut de = serde_json::Deserializer::from_slice(bytes);
     let parsed = Collection(&mut builder).deserialize(&mut de).and_then(|()| de.end());

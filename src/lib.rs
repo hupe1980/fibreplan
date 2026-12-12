@@ -14,6 +14,7 @@
 //! let report = check(&plan, Edition::V6_0, Phase::FinalReport);
 //! print!("{report}"); // German, errors first
 //! let json = report.to_json(); // or any serde serialiser
+//! let points = report.to_geojson(); // the findings as points, to lay over the plan in a GIS
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -23,7 +24,9 @@
 //!
 //! Findings use the terms of the GIS-Nebenbestimmungen, in German, as the people preparing a submission read them. An
 //! error ([`Severity::Error`]) cites a rule of the text; a warning ([`Severity::Warning`]) is something reviewers ask
-//! about. A report never says that a plan is accepted: that is for the authority to decide.
+//! about. Each object a finding names carries its position ([`FeatureRef::position`]), so findings can be found in
+//! a GIS and findings of several layers at one place grouped. A report never says that a plan is accepted: that is
+//! for the authority to decide.
 
 #![forbid(unsafe_code)]
 

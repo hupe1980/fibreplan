@@ -12,6 +12,7 @@ fuzz_target!(|data: &[u8]| {
                 let report = check(&plan, edition, phase);
                 let _ = report.to_string();
                 let _ = report.to_json();
+                let _ = report.to_geojson();
             }
         }
     }

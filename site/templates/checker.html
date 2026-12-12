@@ -13,6 +13,13 @@
   "browserRequirements": "WebAssembly",
   "operatingSystem": "any",
   "isAccessibleForFree": true,
+  "featureList": [
+    "GIS-Nebenbestimmungen 5.1 und 6.0, je Phase",
+    "Pflichtfelder, Werte, Hilfstabellen und Referenzen",
+    "Geometrie und Koordinatenreferenzsystem",
+    "Befunde als GeoJSON für QGIS",
+    "ohne Upload: Prüfung im Browser"
+  ],
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
   "softwareVersion": {{ config.extra.version | json_encode | safe }},
   "isPartOf": { "@id": {{ (config.base_url ~ "/#website") | json_encode | safe }} }
@@ -51,7 +58,7 @@
       <label class="drop" id="drop">
         <input type="file" name="files" multiple accept=".zip,.geojson,.json">
         <strong>Netzplan hierher ziehen</strong>
-        <span>oder klicken: ein ZIP (Shapefiles oder GeoJSON) oder mehrere GeoJSON-Dateien</span>
+        <span>oder klicken: ein ZIP (Shapefiles oder GeoJSON) oder mehrere GeoJSON-Dateien; Shapefiles nur im ZIP</span>
         <span class="files" id="files"></span>
       </label>
       <p class="private">Die Dateien verlassen diesen Browser nicht: geprüft wird mit WebAssembly auf diesem Gerät,
@@ -61,7 +68,8 @@
     <section id="result" aria-live="polite" hidden>
       <h2 id="summary"></h2>
       <ol id="findings" class="findings"></ol>
-      <p class="actions"><a class="btn" id="download" download="fibreplan-bericht.json">Bericht als JSON</a></p>
+      <p class="actions"><a class="btn" id="download" download="fibreplan-bericht.json">Bericht als JSON</a>
+        <a class="btn" id="download-geojson" download="fibreplan-befunde.geojson" hidden>Befunde als GeoJSON (für QGIS)</a></p>
       <p class="muted">Der Bericht sagt nicht, dass ein Netzplan angenommen wird: das entscheidet der Projektträger.
         Fehler verletzen eine Regel der GIS-Nebenbestimmungen; Hinweise nennen, wonach Prüfer häufig fragen.</p>
     </section>

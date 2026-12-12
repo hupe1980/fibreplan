@@ -10,7 +10,8 @@ search_title = "Getting started: check a GIS-NB network plan"
 ## In the browser
 
 Open the [checker](@/checker.md), choose the edition your funding decision names and the phase, and drop the ZIP or
-the GeoJSON files. The report appears below; *Bericht als JSON* saves it. The files stay in your browser.
+the GeoJSON files. The report appears below; *Bericht als JSON* saves it, *Befunde als GeoJSON* saves the findings
+as points to lay over the plan in QGIS. The files stay in your browser.
 
 ## On the command line
 
@@ -28,7 +29,8 @@ Hinweis in 4.11 Verbindungen, lae_kabel: 100 m, kürzer als die Linie mit 140.4 
 
 The first line names the edition, the phase and the counts. Each finding follows: *Fehler* (a rule of the text is
 broken) before *Hinweis* (what reviewers ask about), then the layer by section and title, the field, the message and
-the objects, counted from 1, with their ids. The exit status is 1 when there is a *Fehler*. Every option:
+the objects, counted from 1, with their ids; for a loose line end or another place, also its position. The exit status
+is 1 when there is a *Fehler*. `--format geojson` writes the findings for a GIS. Every option:
 [Command line](@/docs/command-line.md).
 
 ## From Rust
@@ -50,6 +52,7 @@ for finding in report.errors() {
     println!("{:?} in {:?}: {}", finding.rule, finding.kind, finding.message);
 }
 let json = report.to_json(); // or serialise the report with any serde serialiser
+let points = report.to_geojson(); // the findings as points, each at `FeatureRef::position`
 ```
 
 [`Plan::add`](https://docs.rs/fibreplan/latest/fibreplan/struct.Plan.html#method.add) takes a file name and its bytes

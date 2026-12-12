@@ -310,14 +310,16 @@ impl LayerKind {
     /// Recognises a layer in an edition by its fields, then by its name.
     ///
     /// A layer with a field only the other edition has is not recognised: a plan for 5.1 checked as 6.0 is named as
-    /// such rather than half matched.
+    /// such rather than half matched. A 6.0 layer recognised by its own fields may carry an `id` as well: QGIS adds
+    /// one, and plans moved from 5.1 keep it.
     pub fn recognise(edition: Edition, layer: &Layer) -> Option<LayerKind> {
         let has = |f: &str| layer.has(f);
-        let other_only: &[&str] = match edition {
-            Edition::V5_1 => {
-                &["b_n_id", "lr_id", "verb_id", "abschn_id", "endv_id", "mitv_id", "bn_id_auf", "lr_id_aus"]
-            }
-            Edition::V6_0 => &["id", "id_tech", "id_netze", "lae_lr"],
+        let (other_only, generic): (&[&str], &[&str]) = match edition {
+            Edition::V5_1 => (
+                &["b_n_id", "lr_id", "verb_id", "abschn_id", "endv_id", "mitv_id", "bn_id_auf", "lr_id_aus"],
+                &[],
+            ),
+            Edition::V6_0 => (&["id_tech", "id_netze", "lae_lr"], &["id"]),
         };
         if other_only.iter().any(|f| has(f)) {
             return None;
@@ -326,7 +328,14 @@ impl LayerKind {
             Edition::V5_1 => v5_1::recognise(&has, &normalise(&layer.name)),
             Edition::V6_0 => v6_0::recognise(&has),
         };
-        by_fields.or_else(|| by_name(edition, &normalise(&layer.name)))
+        let generic = generic.iter().any(|f| has(f));
+        match by_fields {
+            // With an `id` as well, only a layer that has its own id field is this edition's.
+            Some(kind) if generic => kind.id_field(edition).is_none_or(has).then_some(kind),
+            Some(kind) => Some(kind),
+            None if generic => None,
+            None => by_name(edition, &normalise(&layer.name)),
+        }
     }
 }
 

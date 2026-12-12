@@ -44,12 +44,17 @@ async function check(edition, phase) {
     m.dealloc(namePtr, name.length);
     m.dealloc(dataPtr, data.length);
   }
-  const packed = m.check(edition, phase);
+  const json = take(m, m.check(edition, phase));
+  return { json, geojson: take(m, m.geojson()) };
+}
+
+// Reads a string the module hands over as ptr << 32 | len, and frees it.
+function take(m, packed) {
   const ptr = Number(packed >> 32n);
   const len = Number(packed & 0xffffffffn);
-  const json = new TextDecoder().decode(new Uint8Array(m.memory.buffer, ptr, len).slice());
+  const text = new TextDecoder().decode(new Uint8Array(m.memory.buffer, ptr, len).slice());
   m.dealloc(ptr, len);
-  return json;
+  return text;
 }
 
 function element(tag, text, className) {
@@ -60,15 +65,30 @@ function element(tag, text, className) {
 }
 
 const PHASES = ["Markterkundung", "Planung", "Zwischennachweis", "Verwendungsnachweis"];
+// Findings about a place show where each object is; the same rules as `Rule::is_about_place`.
+const PLACES = new Set(["LooseEnd", "SeveralConnectionPoints", "HousingMissing", "NotAlongRoute", "OutsideGermany"]);
 
-function render(json) {
+function place([x, y]) {
+  const digits = Math.abs(x) <= 180 && Math.abs(y) <= 90 ? 6 : 2;
+  return `${x.toFixed(digits)}, ${y.toFixed(digits)}`;
+}
+
+// A download made in this tab: the data never leaves the browser.
+function offer(link, text, type) {
+  if (link.href) URL.revokeObjectURL(link.href);
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+}
+
+function render(json, geojson) {
   const summary = document.getElementById("summary");
   const list = document.getElementById("findings");
   list.replaceChildren();
   const report = JSON.parse(json);
   result.hidden = false;
   const download = document.getElementById("download");
+  const points = document.getElementById("download-geojson");
   download.hidden = Boolean(report.error);
+  points.hidden = Boolean(report.error) || !geojson || JSON.parse(geojson).features.length === 0;
   if (report.error) {
     summary.textContent = "Nicht lesbar";
     list.append(element("li", report.error, "error"));
@@ -89,14 +109,17 @@ function render(json) {
     if (f.field) item.append(element("code", f.field));
     item.append(element("p", f.message));
     if (f.features.length) {
-      const shown = f.features.slice(0, 20).map((r) => `Objekt ${r.index + 1}${r.id ? ` (id ${r.id})` : ""}`);
+      const where = (r) => (PLACES.has(f.rule) && r.position ? ` bei ${place(r.position)}` : "");
+      const shown = f.features
+        .slice(0, 20)
+        .map((r) => `Objekt ${r.index + 1}${r.id ? ` (id ${r.id})` : ""}${where(r)}`);
       const more = f.features.length > 20 ? ` und ${f.features.length - 20} weitere` : "";
       item.append(element("p", shown.join(", ") + more, "objects"));
     }
     list.append(item);
   }
-  if (download.href) URL.revokeObjectURL(download.href);
-  download.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  offer(download, json, "application/json");
+  if (!points.hidden) offer(points, geojson, "application/geo+json");
 }
 
 function choose(list) {
@@ -134,7 +157,8 @@ form.addEventListener("submit", async (e) => {
   button.disabled = true;
   button.textContent = "Prüfe …";
   try {
-    render(await check(edition, phase));
+    const { json, geojson } = await check(edition, phase);
+    render(json, geojson);
   } catch (error) {
     render(JSON.stringify({ error: `Prüfung nicht möglich: ${error.message}` }));
   } finally {

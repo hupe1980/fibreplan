@@ -4,6 +4,8 @@ Run with `python3 -I tools/check_site.py site/static/fibreplan.wasm site/static/
 
 - The module imports nothing (an empty or absent import section) and exports the functions the page calls.
 - The page script inserts report content only as text: no innerHTML, outerHTML, insertAdjacentHTML, document.write.
+- The page script has one way to the network, the fetch of its own module: no XMLHttpRequest, WebSocket,
+  EventSource, sendBeacon, and no second fetch.
 - No page loads a script, style or font from another origin, and every page carries a policy that forbids
   connections and form posts to other origins.
 
@@ -15,8 +17,11 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
-EXPORTS = {"memory", "alloc", "dealloc", "reset", "add", "check"}
-SINKS = re.compile(r"\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\s*\(|new\s+Function)")
+EXPORTS = {"memory", "alloc", "dealloc", "reset", "add", "check", "geojson"}
+SINKS = re.compile(
+    r"\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\s*\(|new\s+Function"
+    r"|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)"
+)
 POLICY = ("default-src 'self'", "connect-src 'self'", "form-action 'none'", "base-uri 'none'")
 
 
@@ -64,7 +69,10 @@ def check_wasm(path):
 
 def check_script(path):
     text = Path(path).read_text()
-    return [f"{path}:{text.count(chr(10), 0, m.start()) + 1}: {m.group(1)}" for m in SINKS.finditer(text)]
+    problems = [f"{path}:{text.count(chr(10), 0, m.start()) + 1}: {m.group(1)}" for m in SINKS.finditer(text)]
+    if (fetches := len(re.findall(r"\bfetch\s*\(", text))) != 1:
+        problems.append(f"{path}: {fetches} calls of fetch, only the module's own is allowed")
+    return problems
 
 
 class Page(HTMLParser):

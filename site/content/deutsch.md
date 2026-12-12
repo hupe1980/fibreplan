@@ -32,7 +32,7 @@ value = "5.1 + 6.0"
 label = "beide geltenden Versionen, jede mit ihren Tabellen"
 
 [[extra.stats]]
-value = "35"
+value = "36"
 label = "Regeln, jede mit ihrer Grundlage im Text"
 
 [[extra.stats]]
@@ -53,7 +53,7 @@ text = "Ein ZIP mit Shapefiles oder GeoJSON, oder die GeoJSON-Dateien selbst."
 
 [[extra.steps]]
 title = "Befunde beheben"
-text = "Fehler verletzen die GIS-NB, Hinweise nennen, wonach Prüfer fragen. Bericht als JSON speichern."
+text = "Fehler verletzen die GIS-NB, Hinweise nennen, wonach Prüfer fragen. Bericht als JSON speichern, oder die Befunde als GeoJSON, um sie in QGIS auf dem Netzplan zu sehen."
 
 [[extra.features]]
 title = "Die GIS-NB entscheiden"
@@ -69,7 +69,7 @@ text = "Geprüft wird mit WebAssembly in Ihrem Browser. Das Modul kann nichts se
 
 [[extra.features]]
 title = "Befunde zum Weitergeben"
-text = "Auf Deutsch, in den Begriffen der GIS-NB (Pflichtfeld, Hilfstabelle, Leerrohr), mit Layer, Feld und Objekt-IDs. Ein Bericht sagt nie, dass ein Netzplan angenommen ist."
+text = "Auf Deutsch, in den Begriffen der GIS-NB (Pflichtfeld, Hilfstabelle, Leerrohr), mit Layer, Feld, Objekt-IDs und der Lage jedes offenen Linienendes. Ein Bericht sagt nie, dass ein Netzplan angenommen ist."
 
 [[extra.features]]
 title = "Robust gegen kaputte Dateien"
@@ -77,7 +77,7 @@ text = "Archive werden höchstens auf 1 GiB entpackt, GeoJSON wird gestreamt, je
 
 [[extra.features]]
 title = "Für Skripte und CI"
-text = "Eine Kommandozeile mit JSON-Ausgabe und Exit-Codes, dazu eine Rust-Bibliothek ohne eigenes I/O."
+text = "Eine Kommandozeile mit Text, JSON oder GeoJSON und Exit-Codes, dazu eine Rust-Bibliothek ohne eigenes I/O."
 
 [[extra.faq]]
 q = "Was sind die GIS-Nebenbestimmungen?"
@@ -101,7 +101,15 @@ a = "Nach 5.1 alle vier: Markterkundung, Planung, Zwischennachweis, Verwendungsn
 
 [[extra.faq]]
 q = "Werden die Hilfstabellen der Version 6.0 geprüft?"
-a = "Ja. Jede Referenz in Bauten_Netztechnik, Trasse_Verbindung, Trasse_Leerrohr, Leerrohr_Leerrohr und Verbindung_Leerrohr muss auf eine vorhandene ID zeigen; Zyklen in Bauten_Netztechnik und Leerrohr_Leerrohr sind Fehler. Verbindungen ohne Leerrohr und Trasse sind Hinweise."
+a = "Ja. Jede Referenz in Bauten_Netztechnik, Trasse_Verbindung, Trasse_Leerrohr, Leerrohr_Leerrohr und Verbindung_Leerrohr muss auf eine vorhandene ID zeigen; Zyklen in Bauten_Netztechnik und Leerrohr_Leerrohr sind Fehler (2.5.3, 2.5.4). Verbindungen ohne Leerrohr und Trasse sind Hinweise, ebenso ein Kabel in Trasse_Verbindung und Verbindung_Leerrohr zugleich."
+
+[[extra.faq]]
+q = "Warum ist eine .cpg-Datei nach 5.1 ein Fehler?"
+a = "Version 5.1 (1.2) erlaubt im Archiv nur SHP, SHX, DBF und PRJ: „In diesem Archiv dürfen sich keine weiteren Dateien befinden.“ QGIS und ArcGIS legen eine .cpg, oft auch .qmd, .sbn oder .shp.xml neben jeden Layer; macOS fügt beim Packen __MACOSX hinzu. fibreplan liest die .cpg trotzdem für die Umlaute und nennt alle solchen Dateien in einem Fehler, damit Sie wissen, was nicht ins ZIP gehört. Version 6.0 kennt diese Regel nicht: dort ist es ein Hinweis."
+
+[[extra.faq]]
+q = "Kann ich die Befunde auf der Karte sehen?"
+a = "Ja. Speichern Sie im Prüfer „Befunde als GeoJSON“ oder rufen Sie fibreplan mit --format geojson auf, und öffnen Sie die Datei in QGIS über Ihrem Netzplan. Jeder Befund ist ein Punkt an seiner Stelle, etwa ein Linienende ohne Anschluss; enden Trasse, Leerrohr und Kabel an derselben Stelle, teilen sie den Punkt."
 
 [[extra.faq]]
 q = "Heißt ein Bericht ohne Fehler, dass der Netzplan angenommen wird?"

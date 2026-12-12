@@ -73,12 +73,14 @@ pub(super) fn check(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out:
             let Some(key) = id_key(value) else { continue };
             if !ids.contains(&key) {
                 let hint = if field == "id_tech" { " (ohne Mitversorgung: -1)" } else { "" };
-                out.push(at.finding(
+                let finding = at.finding(
                     Rule::UnknownReference,
                     Some(field),
                     Some(i),
                     format!("{field} {key}: {} mit dieser {id_field}{hint}", noun(target)),
-                ));
+                );
+                // 6.0 4.4 calls b_n_id the object's own id, not a reference (ERRATA): a warning only.
+                out.push(if kind == ResilientFacilities { finding.warning() } else { finding });
             }
         }
     }
@@ -91,6 +93,7 @@ pub(super) fn check(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out:
         Edition::V5_1 => connection_points(layers, out),
         Edition::V6_0 => {
             not_assigned(layers, out);
+            in_trench_and_duct(layers, out);
             not_in_project_area(layers, out);
         }
     }
@@ -149,7 +152,23 @@ fn find_cycles(at: &At<'_>, from: &str, to: &str, out: &mut Findings) {
     }
     for &(a, b, i) in &edges {
         if component[a] == component[b] && (a == b || size[component[a]] > 1) {
-            out.push(at.finding(Rule::ReferenceCycle, Some(to), Some(i), format!("{to} führt im Kreis")));
+            // 6.0 asks for a direction "eindeutig" (2.5.3 Mitversorgung, 2.5.4 Einzug); 5.1 does not say it.
+            let finding = match (at.edition, at.kind) {
+                (Edition::V5_1, _) => at.finding(Rule::ReferenceCycle, Some(to), Some(i), format!("{to} führt im Kreis")).warning(),
+                (_, FacilityLinks) => at.finding(
+                    Rule::ReferenceCycle,
+                    Some(to),
+                    Some(i),
+                    format!("{to} führt im Kreis: wer wen mitversorgt, ist eindeutig abzubilden (2.5.3)"),
+                ),
+                _ => at.finding(
+                    Rule::ReferenceCycle,
+                    Some(to),
+                    Some(i),
+                    format!("{to} führt im Kreis: welches Leerrohr in welches eingezogen ist, muss eindeutig sein (2.5.4)"),
+                ),
+            };
+            out.push(finding);
         }
     }
 }
@@ -248,6 +267,29 @@ fn not_assigned(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings) {
             if id_key(f.at(column)).is_some_and(|id| !assigned.contains(&id)) {
                 out.push(at.finding(Rule::NotAssigned, Some(field), Some(i), message));
             }
+        }
+    }
+}
+
+/// 6.0 2.5.4: Trasse_Verbindung "ist nicht für Kabel zu verwenden, die innerhalb eines Leerrohres geführt werden". A
+/// cable may run partly in a duct and partly in the ground, so naming it in both tables is a warning.
+fn in_trench_and_duct(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings) {
+    let (Some(&direct), Some(in_ducts)) =
+        (layers.get(&TrenchConnections), ids(layers, &[(ConnectionDucts, "verb_id")]))
+    else {
+        return;
+    };
+    let at = At::new(direct, TrenchConnections, Edition::V6_0);
+    let column = direct.column("verb_id");
+    for (i, f) in direct.features.iter().enumerate() {
+        if id_key(f.at(column)).is_some_and(|id| in_ducts.contains(&id)) {
+            out.push(at.finding(
+                Rule::CableInTrenchAndDuct,
+                Some("verb_id"),
+                Some(i),
+                "Verbindung auch in Verbindung_Leerrohr: Trasse_Verbindung ist nicht für Kabel in einem Leerrohr zu \
+                 verwenden (2.5.4)",
+            ));
         }
     }
 }

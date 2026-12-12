@@ -1,6 +1,7 @@
 //! Reading the files. Everything takes bytes: no file system, no network.
 
 pub(crate) mod cp1252;
+mod cp437;
 pub(crate) mod dbf;
 pub(crate) mod geojson;
 pub(crate) mod shp;
@@ -83,7 +84,7 @@ pub(crate) fn shapefile(
 
 /// The coordinate system of a projection file (WKT).
 pub(crate) fn prj_crs(wkt: &str) -> Crs {
-    let wkt = wkt.trim();
+    let wkt = wkt.trim_start_matches('\u{feff}').trim();
     if wkt.is_empty() {
         return Crs::Unstated;
     }
@@ -104,6 +105,13 @@ pub(crate) fn prj_crs(wkt: &str) -> Crs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_byte_order_mark_is_ignored() {
+        assert_eq!(prj_crs("\u{feff}GEOGCS[\"GCS_ETRS_1989\"]"), Crs::Etrs89);
+        let json = b"\xEF\xBB\xBF{\"type\":\"FeatureCollection\",\"features\":[]}";
+        assert!(geojson::read("a", json).is_ok());
+    }
 
     #[test]
     fn projections() {

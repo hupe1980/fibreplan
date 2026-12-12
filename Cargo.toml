@@ -1,6 +1,6 @@
 [package]
 name = "fibreplan"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Check broadband network plans of the German Gigabitförderung against the GIS-Nebenbestimmungen 5.1 and 6.0"

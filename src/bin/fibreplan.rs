@@ -8,7 +8,7 @@ use fibreplan::{Edition, Phase, Plan, check, compare};
 const USAGE: &str = "\
 Check a network plan against the GIS-Nebenbestimmungen of the German broadband funding.
 
-Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--json] <plan>...
+Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] <plan>...
 
 Arguments:
   <plan>...            a ZIP (Shapefiles or GeoJSON) or GeoJSON files; several make one plan
@@ -17,7 +17,7 @@ Options:
   -e, --edition <E>    edition of the GIS-Nebenbestimmungen: 5.1 or 6.0 (required)
   -p, --phase <N>      1 Markterkundung, 2 Planung, 3 Zwischennachweis, 4 Verwendungsnachweis (required)
   -b, --before <plan>  the previous submission: ids that are gone become warnings
-      --json           the report as JSON
+  -f, --format <F>     text (default), json (the report), geojson (the findings as points, to open in a GIS)
   -h, --help           this text
   -V, --version        the version and the editions it knows
 
@@ -25,12 +25,19 @@ Exit status: 0 no errors (warnings may be present), 1 errors, 2 usage or unreada
 The report is in German, in the terms of the GIS-Nebenbestimmungen. It never says a plan is accepted.
 ";
 
+#[derive(Clone, Copy)]
+enum Format {
+    Text,
+    Json,
+    GeoJson,
+}
+
 struct Options {
     edition: Edition,
     phase: Phase,
     before: Vec<String>,
     plan: Vec<String>,
-    json: bool,
+    format: Format,
 }
 
 enum Command {
@@ -40,7 +47,7 @@ enum Command {
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
-    let (mut edition, mut phase, mut json) = (None, None, false);
+    let (mut edition, mut phase, mut format) = (None, None, Format::Text);
     let (mut before, mut plan) = (Vec::new(), Vec::new());
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -60,7 +67,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
                 phase = Some(p.ok_or_else(|| format!("unknown phase {v:?}: 1 to 4"))?);
             }
             "-b" | "--before" => before.push(value("a file")?),
-            "--json" => json = true,
+            "-f" | "--format" => {
+                format = match value("a format: text, json or geojson")?.as_str() {
+                    "text" => Format::Text,
+                    "json" => Format::Json,
+                    "geojson" => Format::GeoJson,
+                    other => return Err(format!("unknown format {other:?}: text, json or geojson")),
+                }
+            }
             "--" => plan.extend(args.by_ref()),
             flag if flag.starts_with('-') && flag.len() > 1 => return Err(format!("unknown option {flag}")),
             _ => plan.push(arg),
@@ -71,7 +85,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
     if plan.is_empty() {
         return Err("no plan given: a ZIP or GeoJSON files".into());
     }
-    Ok(Command::Check(Options { edition, phase, before, plan, json }))
+    Ok(Command::Check(Options { edition, phase, before, plan, format }))
 }
 
 fn read(paths: &[String]) -> Result<Plan, String> {
@@ -90,12 +104,10 @@ fn run(options: Options) -> Result<bool, String> {
         let before = read(&options.before)?;
         report.extend(compare(&before, &plan, options.edition));
     }
-    let text = if options.json {
-        let mut json = report.to_json();
-        json.push('\n');
-        json
-    } else {
-        report.to_string()
+    let text = match options.format {
+        Format::Text => report.to_string(),
+        Format::Json => report.to_json() + "\n",
+        Format::GeoJson => report.to_geojson() + "\n",
     };
     // A closed pipe (`| head`) is not an error worth a message.
     let _ = std::io::stdout().lock().write_all(text.as_bytes());
@@ -123,7 +135,7 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("fibreplan: {}", escaped(&e));
             eprintln!(
-                "Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--json] <plan>..."
+                "Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] <plan>..."
             );
             eprintln!("Try 'fibreplan --help' for more.");
             ExitCode::from(2)

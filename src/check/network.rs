@@ -177,20 +177,24 @@ fn loose_ends(at: &At<'_>, sites: &Grid<()>, out: &mut Findings) {
         }
     }
     for (i, f) in at.layer.features.iter().enumerate() {
-        let ends = lines(f).iter().filter_map(|part| Some([*part.first()?, *part.last()?])).flatten();
-        let mut loose = false;
+        // A closed line has no end.
+        let ends = lines(f)
+            .iter()
+            .filter_map(|part| Some([*part.first()?, *part.last()?]))
+            .filter(|[first, last]| first != last)
+            .flatten();
+        // Each loose end is named with its position, so findings of trench, duct and cable at one place match.
         for end in ends {
             let at_site = sites.near(end, SAME_PLACE).next().is_some();
             let at_line = vertices.near(end, SAME_PLACE).any(|&j| j != i);
-            loose |= !at_site && !at_line;
-        }
-        if loose {
-            out.push(at.finding(
-                Rule::LooseEnd,
-                None,
-                Some(i),
-                "Linienende ohne Punkt aus Bauten und Netztechnik und ohne Anschluss an eine andere Linie",
-            ));
+            if !at_site && !at_line {
+                out.push(at.finding_at(
+                    Rule::LooseEnd,
+                    i,
+                    end,
+                    "Linienende ohne Punkt aus Bauten und Netztechnik und ohne Anschluss an eine andere Linie",
+                ));
+            }
         }
     }
 }

@@ -3,7 +3,7 @@
 mod common;
 
 use common::{PRJ, dbf, shp, shp_line_claiming, zip};
-use fibreplan::{Edition, Layer, LayerKind, Phase, Plan, Rule, Value, check};
+use fibreplan::{Edition, Layer, LayerKind, Phase, Plan, Rule, Severity, Value, check};
 
 fn street(cpg: Option<&[u8]>, raw: &[u8]) -> Value {
     let table = dbf(&[("stra_name", 40)], &[&[raw]], 1);
@@ -27,7 +27,76 @@ fn a_code_page_file_is_used_and_reported() {
     let plan = Plan::from_zip(include_bytes!("data/incomplete.zip")).unwrap();
     let report = check(&plan, Edition::V5_1, Phase::Planning);
     let extra = report.findings.iter().find(|f| f.rule == Rule::ExtraFile).unwrap();
-    assert!(extra.message.ends_with("Trassenbau.cpg (Zeichensatz UTF-8 verwendet)"), "{report}");
+    assert_eq!(
+        extra.message,
+        "im Archiv dürfen sich keine weiteren Dateien befinden (1.2): 3.2.2.1 Trassenbau.cpg"
+    );
+}
+
+#[test]
+fn an_archive_packed_on_a_mac() {
+    let plan = Plan::from_zip(include_bytes!("data/macos.zip")).unwrap();
+    assert_eq!(plan.layers.len(), 7);
+    let report = check(&plan, Edition::V5_1, Phase::FinalReport);
+    // One finding for seven code pages and the macOS copies; no copy is read as a layer.
+    assert_eq!(report.findings.len(), 1, "{report}");
+    let extra = &report.findings[0];
+    assert_eq!((extra.rule, extra.severity), (Rule::ExtraFile, Severity::Error));
+    assert_eq!(extra.message.matches(".cpg").count(), 7);
+    assert!(
+        extra.message.ends_with(
+            "Metadaten von macOS (__MACOSX, ._*, .DS_Store), die beim Packen auf dem Mac entstehen"
+        )
+    );
+}
+
+#[test]
+fn extra_files_in_6_0_are_a_warning() {
+    let archive = include_bytes!("data/plan-6.0.zip");
+    let plan = Plan::from_zip(archive).unwrap();
+    let mut with_readme = Plan::from_zip(&zip(&[("README.txt", b"Notizen")])).unwrap();
+    with_readme.layers = plan.layers;
+    let report = check(&with_readme, Edition::V6_0, Phase::FinalReport);
+    assert_eq!(report.findings.len(), 1, "{report}");
+    let extra = &report.findings[0];
+    assert_eq!((extra.rule, extra.severity), (Rule::ExtraFile, Severity::Warning));
+    assert_eq!(extra.message, "weitere Dateien im Archiv, nicht geprüft: README.txt");
+}
+
+#[test]
+fn the_same_layer_in_two_folders_is_two_layers() {
+    let plan = Plan::from_zip(include_bytes!("data/folders.zip")).unwrap();
+    assert_eq!(plan.layers.len(), 8);
+    let report = check(&plan, Edition::V5_1, Phase::FinalReport);
+    let rules: Vec<_> = report.findings.iter().map(|f| f.rule).collect();
+    assert_eq!(rules, [Rule::DuplicateLayer], "{report}");
+}
+
+#[test]
+fn many_extra_files_are_counted_not_listed() {
+    let names: Vec<String> = (0..1_000).map(|i| format!("notiz-{i}.txt")).collect();
+    let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b""[..])).collect();
+    let plan = Plan::from_zip(&zip(&entries)).unwrap();
+    let report = check(&plan, Edition::V5_1, Phase::FinalReport);
+    let extra = report.findings.iter().find(|f| f.rule == Rule::ExtraFile).unwrap();
+    assert_eq!(extra.message.matches("notiz-").count(), 20);
+    assert!(extra.message.ends_with("notiz-19.txt und 980 weitere"), "{}", extra.message);
+}
+
+#[test]
+fn an_entry_name_cannot_drive_the_terminal() {
+    let plan = Plan::from_zip(&zip(&[("\u{1b}[2J.txt", b"")])).unwrap();
+    let text = check(&plan, Edition::V5_1, Phase::FinalReport).to_string();
+    assert!(!text.contains('\u{1b}') && text.contains("\\u{1b}[2J.txt"), "{text}");
+}
+
+#[test]
+fn loose_shapefile_parts_are_refused() {
+    let error = Plan::new().add("C:\\Netz\\3.2.2.1 Trassenbau.DBF", b"").unwrap_err().to_string();
+    assert_eq!(
+        error,
+        "3.2.2.1 Trassenbau.DBF: Teil eines Shapefiles; alle Teildateien gehören zusammen in ein ZIP-Archiv (5.1 1.2)"
+    );
 }
 
 #[test]
@@ -122,4 +191,16 @@ fn a_file_name_cannot_drive_the_terminal() {
     let text = check(&plan, Edition::V6_0, Phase::FinalReport).to_string();
     assert!(!text.contains('\u{1b}'), "{text}");
     assert!(text.contains("\\u{1b}[2J"), "{text}");
+}
+
+#[test]
+fn a_cp437_entry_name_reads_right_and_stays_harmless() {
+    // An old archiver: no UTF-8 flag, umlauts in code page 437, and an escape sequence.
+    let mut archive = zip(&[("\u{1b}[2JQQQ.txt", b"")]);
+    let at = archive.windows(3).position(|w| w == b"QQQ").unwrap();
+    archive[at..at + 3].copy_from_slice(b"\x84\x94\x81");
+    let central = archive.windows(3).rposition(|w| w == b"QQQ").unwrap();
+    archive[central..central + 3].copy_from_slice(b"\x84\x94\x81");
+    let text = check(&Plan::from_zip(&archive).unwrap(), Edition::V5_1, Phase::FinalReport).to_string();
+    assert!(!text.contains('\u{1b}') && text.contains("\\u{1b}[2Jäöü.txt"), "{text}");
 }

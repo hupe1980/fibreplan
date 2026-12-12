@@ -28,7 +28,7 @@ value = "5.1 + 6.0"
 label = "both editions in force, each with its own tables"
 
 [[extra.stats]]
-value = "35"
+value = "36"
 label = "rules, each with its basis in the text"
 
 [[extra.stats]]
@@ -49,7 +49,7 @@ text = "A ZIP of Shapefiles or GeoJSON, or the GeoJSON files themselves."
 
 [[extra.steps]]
 title = "Fix what it finds"
-text = "Fehler break the text, Hinweise are what reviewers ask about. Save the report as JSON."
+text = "Fehler break the text, Hinweise are what reviewers ask about. Save the report as JSON, or the findings as GeoJSON to see them on your plan in QGIS."
 
 [[extra.features]]
 title = "The text decides"
@@ -65,7 +65,7 @@ text = "The checker runs as WebAssembly in your browser. The module cannot reach
 
 [[extra.features]]
 title = "Findings you can forward"
-text = "German, in the terms of the text (Pflichtfeld, Hilfstabelle, Leerrohr), with layer, field and object ids. A report never says a plan is accepted."
+text = "German, in the terms of the text (Pflichtfeld, Hilfstabelle, Leerrohr), with layer, field, object ids and the position of each loose end. A report never says a plan is accepted."
 
 [[extra.features]]
 title = "Hostile files stay harmless"
@@ -73,7 +73,7 @@ text = "Archives unpack to at most 1 GiB, GeoJSON is streamed, every reader is f
 
 [[extra.features]]
 title = "For scripts and CI"
-text = "A command line with JSON output and exit codes, and a Rust library that does no I/O. Three dependencies, all pure Rust."
+text = "A command line with text, JSON or GeoJSON output and exit codes, and a Rust library that does no I/O. Three dependencies, all pure Rust."
 
 [[extra.faq]]
 q = "What are the GIS-Nebenbestimmungen?"
@@ -93,7 +93,15 @@ a = "A Fehler breaks the text or a table: a required field is missing, a value i
 
 [[extra.faq]]
 q = "Can I check phase 1 or 3 of edition 6.0?"
-a = "There is no plan file in those phases. Phase 1 is entered on the Projektträger's online platform, and in phase 3 the digital construction supervision (dBÜ) replaces the plan. fibreplan says so instead of checking."
+a = "There is no plan file in those phases. Phase 1 is entered on the Projektträger's online platform, and in phase 3 the digital construction supervision (dBÜ) replaces the plan. fibreplan says so in a Hinweis instead of checking."
+
+[[extra.faq]]
+q = "Why is a .cpg file a Fehler under 5.1?"
+a = "Edition 5.1 (1.2) allows only SHP, SHX, DBF and PRJ in the archive: no further files. QGIS and ArcGIS write a .cpg, and often .qmd, .sbn or .shp.xml, next to each layer; macOS adds __MACOSX when zipping. fibreplan still reads the .cpg for the umlauts and names every such file in one Fehler, so you know what to leave out. Edition 6.0 has no such rule: there it is a Hinweis."
+
+[[extra.faq]]
+q = "Can I see the findings on a map?"
+a = "Yes. Save Befunde als GeoJSON in the checker, or run fibreplan with --format geojson, and open the file in QGIS over your plan. Each finding is a point at its place, such as a line end that touches nothing; trench, duct and cable ending at one place share it."
 
 [[extra.faq]]
 q = "Does a clean report mean the plan will be accepted?"

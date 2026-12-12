@@ -160,9 +160,9 @@ LAYERS = {
 }
 
 
-def files(names=LAYERS):
+def files(names=LAYERS, layers=LAYERS):
     for name in names:
-        shape_type, fields, geometries, rows = LAYERS[name]
+        shape_type, fields, geometries, rows = layers[name]
         main, index = shp(shape_type, geometries)
         yield f"{name}.shp", main
         yield f"{name}.shx", index
@@ -282,6 +282,44 @@ def plan_6_0():
     return [(f"{name}.geojson", json.dumps(fc, ensure_ascii=False).encode()) for name, fc in layers.items()]
 
 
+# A place off the network: a trench, a duct and a cable all end there, at no site.
+E = (9.5040, 51.0010)
+
+
+def loose_end():
+    """The plan with one more trench, duct and connection from D to E, where nothing is."""
+    layers = dict(LAYERS)
+    extra = {
+        "3.2.2.1 Trassenbau": (4, 12, 0),
+        "3.2.2.2 Leerrohre": (4, 5, None, None, 1, None, round(line_length(D, E) + 5, 2), 2),
+        "3.2.2.3 Verbindungen": (4, 5, None, round(line_length(D, E) + 10, 2), 6, 2, 1),
+    }
+    for name, row in extra.items():
+        shape_type, fields, geometries, rows = layers[name]
+        layers[name] = (shape_type, fields, geometries + [[D, E]], rows + [row])
+    return files(layers=layers)
+
+
+def macos():
+    """The plan as QGIS writes it (a .cpg per layer) and macOS Finder packs it (__MACOSX/, .DS_Store)."""
+    entries = []
+    for name, data in files():
+        entries.append((f"Netzplan/{name}", data))
+        entries.append((f"__MACOSX/Netzplan/._{name}", b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X"))
+        if name.endswith(".dbf"):
+            entries.append((f"Netzplan/{name[:-4]}.cpg", b"UTF-8"))
+    entries.append(("Netzplan/.DS_Store", b"\x00\x00\x00\x01Bud1"))
+    return entries
+
+
+def folders():
+    """The plan with Trassenbau twice: in alt/ and in neu/."""
+    trench = "3.2.2.1 Trassenbau"
+    rest = [(n, d) for n, d in files() if not n.startswith(trench)]
+    both = [(f"{folder}/{n}", d) for folder in ("alt", "neu") for n, d in files([trench])]
+    return rest + both
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     write_zip(OUT / "plan.zip", files())
@@ -290,6 +328,9 @@ def main():
     incomplete.append(("3.2.2.1 Trassenbau.cpg", b"UTF-8"))
     write_zip(OUT / "incomplete.zip", incomplete)
     write_zip(OUT / "plan-6.0.zip", plan_6_0())
+    write_zip(OUT / "loose-end.zip", loose_end())
+    write_zip(OUT / "macos.zip", macos())
+    write_zip(OUT / "folders.zip", folders())
     (OUT / "3.2.2.3 Verbindungen.geojson").write_text(json.dumps(geojson(), indent=1, ensure_ascii=False) + "\n")
 
 

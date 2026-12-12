@@ -107,10 +107,11 @@ pub(crate) fn entries(b: &[u8]) -> Result<Vec<Entry>, Error> {
         let raw_name = b.get(name_start..add(&[name_start, name_len])?).ok_or_else(broken)?;
         at = add(&[name_start, name_len, extra_len, comment_len])?;
 
+        // Bit 11 says UTF-8; many archivers write UTF-8 without it, old ones code page 437.
         let name = match core::str::from_utf8(raw_name) {
             Ok(name) => name.to_string(),
-            // Old archivers write names in code page 437; Latin-1 keeps the letters readable enough for a message.
-            Err(_) => raw_name.iter().map(|&c| char::from(c)).collect(),
+            Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(raw_name).into_owned(),
+            Err(_) => super::cp437::decode(raw_name),
         };
         if name.ends_with('/') {
             continue;

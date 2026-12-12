@@ -11,23 +11,25 @@
 //! | `reset()` | starts a new plan |
 //! | `add(name, name_len, data, data_len) -> u32` | 0 added, 1 not a ZIP or GeoJSON (named in the next result) |
 //! | `check(edition, phase) -> u64` | `ptr << 32 \| len` of the report JSON; edition 51 or 60, phase 1–4 |
+//! | `geojson() -> u64` | `ptr << 32 \| len` of the findings of the last `check` as GeoJSON |
 
 #![allow(unsafe_code)]
 
 use std::sync::Mutex;
 
-use fibreplan::{Edition, Phase, Plan};
+use fibreplan::{Edition, Phase, Plan, Report};
 
 struct State {
     plan: Plan,
     unreadable: Vec<String>,
+    last: Option<Report>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
     let mut guard = STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    f(guard.get_or_insert_with(|| State { plan: Plan::new(), unreadable: Vec::new() }))
+    f(guard.get_or_insert_with(|| State { plan: Plan::new(), unreadable: Vec::new(), last: None }))
 }
 
 /// A buffer of `len` bytes for the page to write into.
@@ -58,6 +60,7 @@ pub extern "C" fn reset() {
     with_state(|s| {
         s.plan = Plan::new();
         s.unreadable.clear();
+        s.last = None;
     });
 }
 
@@ -84,9 +87,25 @@ pub unsafe extern "C" fn add(name: *const u8, name_len: usize, data: *const u8, 
 /// Checks the plan and returns the report JSON as `ptr << 32 | len`; free it with [`dealloc`].
 #[unsafe(no_mangle)]
 pub extern "C" fn check(edition: u32, phase: u32) -> u64 {
-    let json = report(edition, phase);
-    let len = json.len();
-    let ptr = Box::into_raw(json.into_bytes().into_boxed_slice()) as *mut u8;
+    give(report(edition, phase))
+}
+
+/// The findings of the last [`check`] as GeoJSON, `ptr << 32 | len`; free it with [`dealloc`].
+#[unsafe(no_mangle)]
+pub extern "C" fn geojson() -> u64 {
+    give(findings())
+}
+
+/// The findings of the last check as GeoJSON; an empty collection before one.
+pub fn findings() -> String {
+    with_state(|s| s.last.as_ref().map(Report::to_geojson))
+        .unwrap_or_else(|| r#"{"type":"FeatureCollection","features":[]}"#.to_string())
+}
+
+/// Hands a string to the page as `ptr << 32 | len`.
+fn give(text: String) -> u64 {
+    let len = text.len();
+    let ptr = Box::into_raw(text.into_bytes().into_boxed_slice()) as *mut u8;
     ((ptr as usize as u64) << 32) | len as u64
 }
 
@@ -104,7 +123,10 @@ pub fn report(edition: u32, phase: u32) -> String {
         if !s.unreadable.is_empty() {
             return error(&s.unreadable.join("; "));
         }
-        fibreplan::check(&s.plan, edition, phase).to_json()
+        let report = fibreplan::check(&s.plan, edition, phase);
+        let json = report.to_json();
+        s.last = Some(report);
+        json
     })
 }
 
@@ -138,6 +160,7 @@ mod tests {
         assert_eq!(report(52, 4), r#"{"error":"edition must be 51 or 60"}"#);
         assert_eq!(report(60, 9), r#"{"error":"phase must be 1 to 4"}"#);
         assert!(report(60, 3).contains("NoPlanInPhase"));
+        assert_eq!(findings(), r#"{"type":"FeatureCollection","features":[]}"#);
         assert_eq!(escape("a\"\n"), r#""a\"\u000a""#);
     }
 }

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 (2026-12-12)
+
+A hard cut: `FeatureRef` gains `position`, `--json` becomes `--format json`, and several severities follow the text.
+
+- **Positions.** Every object a finding names carries where the finding is: the loose line end, the point, the start
+  of the line. Text shows it for findings about a place; JSON has `position`. A line with two loose ends is named
+  twice; trench, duct and cable ending at one place share one position.
+- **Findings as GeoJSON** for QGIS: `Report::to_geojson`, `fibreplan --format geojson`, *Befunde als GeoJSON* in the
+  checker.
+- **Extra files** are one finding naming them all, an error citing 5.1 1.2 and a warning in 6.0, which has no such
+  rule. macOS copies (`__MACOSX`, `._*`, `.DS_Store`) are never read as layers. Shapefile parts are grouped by folder.
+- **Loose Shapefile parts** are refused with the hint to pack them in one ZIP.
+- **Severities by the text:** `NoPlanInPhase` is a warning (exit 0); `OutsideGermany` is an error only for positions
+  that are no degrees; `ReferenceCycle` is a warning in 5.1; an unresolved 6.0 4.4 `b_n_id` is a warning.
+- **New warning** `CableInTrenchAndDuct` (6.0 2.5.4).
+- **Fixes.** A 6.0 layer with an extra `id` is recognised. GeoJSON and PRJ with a byte order mark are read. In
+  GeoJSON, a conditional field no feature carries is empty, not missing. A *Sonstige* explanation is required only in
+  its phases. The text `null` is empty. Loose ends in dense areas are no longer missed. DBF `I`, `+`, `O`, `Y` numbers
+  and ZIP names in code page 437 are read.
+
 ## 0.2.0 (2026-12-11)
 
 A hard cut: the API changes throughout.

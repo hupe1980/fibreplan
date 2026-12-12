@@ -56,11 +56,12 @@ impl Value {
         }
     }
 
-    /// Whether there is no value: null or text of blanks.
+    /// Whether there is no value: null, text of blanks, or the text `null` (6.0 2.2 fills missing data "mit dem Wert
+    /// null", which a table without nulls can only hold as text).
     pub fn is_empty(&self) -> bool {
         match self {
             Value::Null => true,
-            Value::Text(t) => t.trim().is_empty(),
+            Value::Text(t) => t.trim().is_empty() || t.trim().eq_ignore_ascii_case("null"),
             _ => false,
         }
     }
@@ -254,8 +255,12 @@ pub struct Plan {
     pub layers: Vec<Layer>,
     /// The size of the files as submitted, in bytes: the archive, or the GeoJSON files together.
     pub size: usize,
-    /// What reading found about the files themselves: missing parts, extra files, unreadable layers.
+    /// What reading found about the files themselves: missing parts, unreadable layers.
     pub(crate) notes: Vec<Finding>,
+    /// Archive entries that belong to no layer, by their path in the archive; a used `.cpg` among them.
+    pub(crate) extra_files: Vec<String>,
+    /// How many entries macOS added when packing (`__MACOSX/`, `._*`, `.DS_Store`): never read.
+    pub(crate) macos_files: usize,
 }
 
 impl Plan {
@@ -283,9 +288,16 @@ impl Plan {
     /// Adds a file as submitted: a ZIP archive, or a GeoJSON file.
     ///
     /// Only bytes that are neither are an error, and it names the file; everything else that goes wrong becomes a
-    /// finding.
+    /// finding. A part of a Shapefile on its own is an error that says to pack the parts in one ZIP (5.1 1.2).
     pub fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-        if bytes.starts_with(b"PK") || name.to_ascii_lowercase().ends_with(".zip") {
+        let lower = name.to_ascii_lowercase();
+        if SHAPEFILE_PARTS.iter().any(|ext| lower.ends_with(&format!(".{ext}"))) {
+            return Err(Error::Format(format!(
+                "{}: Teil eines Shapefiles; alle Teildateien gehören zusammen in ein ZIP-Archiv (5.1 1.2)",
+                file_name(name)
+            )));
+        }
+        if bytes.starts_with(b"PK") || lower.ends_with(".zip") {
             self.add_zip(bytes, UNPACKED_BUDGET)
                 .map_err(|e| Error::Format(format!("{}: {e}", file_name(name))))
         } else {
@@ -316,64 +328,63 @@ impl Plan {
         let entries = zip::entries(bytes)?;
         self.size = self.size.saturating_add(bytes.len());
         let mut budget = zip::Budget::new(budget);
-        // Parts by stem; the extension in lower case, so `.SHP` is found as well as `.shp`.
-        let mut groups: BTreeMap<String, BTreeMap<String, &zip::Entry>> = BTreeMap::new();
+        // Shapefile parts by folder and stem, the extension in lower case so `.SHP` is found as well as `.shp`; GeoJSON
+        // files each on their own.
+        let mut groups: BTreeMap<(&str, &str), BTreeMap<String, &zip::Entry>> = BTreeMap::new();
+        let mut geojson = Vec::new();
         for entry in &entries {
+            if macos_metadata(&entry.name) {
+                self.macos_files += 1;
+                continue;
+            }
             let file = file_name(&entry.name);
-            let (stem, ext) = match file.rsplit_once('.') {
-                Some((stem, ext)) => (stem.to_string(), ext.to_ascii_lowercase()),
-                None => (file.to_string(), String::new()),
-            };
+            let folder = &entry.name[..entry.name.len() - file.len()];
+            let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
+            let ext = ext.to_ascii_lowercase();
             match ext.as_str() {
-                "shp" | "shx" | "dbf" | "prj" | "cpg" | "geojson" | "json" => {
-                    groups.entry(stem).or_default().insert(ext, entry);
+                "geojson" | "json" => geojson.push((stem, entry)),
+                "shp" | "shx" | "dbf" | "prj" | "cpg" => {
+                    // A code page is used to read the table, but it is a fifth part, which 5.1 1.2 does not allow.
+                    if ext == "cpg" {
+                        self.extra_files.push(entry.name.clone());
+                    }
+                    groups.entry((folder, stem)).or_default().insert(ext, entry);
                 }
-                _ => self
-                    .note(Finding::new(Rule::ExtraFile, format!("weitere Datei im Archiv: {}", entry.name))),
+                _ => self.extra_files.push(entry.name.clone()),
             }
         }
-        for (stem, parts) in groups {
+        for (stem, json) in geojson {
             if budget.exhausted() {
                 break;
             }
-            if let Some(json) = parts.get("geojson").or_else(|| parts.get("json")) {
-                let Some(data) = self.unpack(bytes, json, &mut budget) else { continue };
-                match read::geojson::read(&stem, &data) {
-                    Ok(layer) => self.layers.push(layer),
-                    Err(e) => self.note(Finding::new(Rule::Unreadable, format!("{}: {e}", json.name))),
-                }
-                continue;
+            let Some(data) = self.unpack(bytes, json, &mut budget) else { continue };
+            match read::geojson::read(stem, &data) {
+                Ok(layer) => self.layers.push(layer),
+                Err(e) => self.note(Finding::new(Rule::Unreadable, format!("{}: {e}", json.name))),
             }
-            let mut encoding = Encoding::Guess;
-            if let Some(cpg) = parts.get("cpg") {
-                let data = self.unpack(bytes, cpg, &mut budget).unwrap_or_default();
-                let named = String::from_utf8_lossy(&data).trim().to_string();
-                let used = match Encoding::from_cpg(&data) {
-                    Some(e) => {
-                        encoding = e;
-                        format!("Zeichensatz {named} verwendet")
-                    }
-                    None => format!("Zeichensatz {named:?} unbekannt, gelesen als UTF-8 oder Windows-1252"),
-                };
-                // The GIS-Nebenbestimmungen 5.1 name four parts; the code page is a fifth, used but reported.
-                self.note(Finding::new(
-                    Rule::ExtraFile,
-                    format!("weitere Datei im Archiv: {} ({used})", cpg.name),
-                ));
+        }
+        for ((folder, stem), parts) in groups {
+            if budget.exhausted() {
+                break;
             }
+            let encoding = parts
+                .get("cpg")
+                .and_then(|cpg| self.unpack(bytes, cpg, &mut budget))
+                .and_then(|data| Encoding::from_cpg(&data))
+                .unwrap_or(Encoding::Guess);
             let missing: Vec<&str> =
                 ["shp", "shx", "dbf", "prj"].into_iter().filter(|ext| !parts.contains_key(*ext)).collect();
             if !missing.is_empty() {
                 let missing = missing.iter().map(|e| e.to_uppercase()).collect::<Vec<_>>().join(", ");
-                self.note(Finding::new(Rule::PartMissing, format!("{stem}: es fehlt {missing}")));
+                self.note(Finding::new(Rule::PartMissing, format!("{folder}{stem}: es fehlt {missing}")));
             }
             let (Some(shp), Some(dbf)) = (parts.get("shp"), parts.get("dbf")) else { continue };
             let Some(shp) = self.unpack(bytes, shp, &mut budget) else { continue };
             let Some(dbf) = self.unpack(bytes, dbf, &mut budget) else { continue };
             let prj = parts.get("prj").and_then(|p| self.unpack(bytes, p, &mut budget));
-            match read::shapefile(&stem, &shp, &dbf, prj.as_deref(), encoding) {
+            match read::shapefile(stem, &shp, &dbf, prj.as_deref(), encoding) {
                 Ok(layer) => self.layers.push(layer),
-                Err(e) => self.note(Finding::new(Rule::Unreadable, format!("{stem}: {e}"))),
+                Err(e) => self.note(Finding::new(Rule::Unreadable, format!("{folder}{stem}: {e}"))),
             }
         }
         Ok(())
@@ -395,6 +406,15 @@ impl Plan {
     }
 }
 
+/// The parts of a Shapefile, as the extensions of their files.
+const SHAPEFILE_PARTS: [&str; 5] = ["shp", "shx", "dbf", "prj", "cpg"];
+
+/// Whether an archive entry is what macOS adds when it packs: `__MACOSX/`, AppleDouble `._*` files, `.DS_Store`.
+fn macos_metadata(path: &str) -> bool {
+    let file = file_name(path);
+    path.split(['/', '\\']).any(|part| part == "__MACOSX") || file.starts_with("._") || file == ".DS_Store"
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
@@ -403,9 +423,7 @@ fn stem(name: &str) -> &str {
     let file = file_name(name);
     match file.rsplit_once('.') {
         Some((stem, ext))
-            if ["geojson", "json", "shp", "dbf", "shx", "prj"]
-                .iter()
-                .any(|e| ext.eq_ignore_ascii_case(e)) =>
+            if ["geojson", "json"].iter().chain(&SHAPEFILE_PARTS).any(|e| ext.eq_ignore_ascii_case(e)) =>
         {
             stem
         }

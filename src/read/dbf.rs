@@ -63,6 +63,17 @@ pub(crate) fn read(b: &[u8], encoding: Encoding) -> Result<Table, Error> {
 }
 
 fn value(kind: u8, raw: &[u8], encoding: Encoding) -> Value {
+    // Binary numbers of Visual FoxPro and dBASE 7: integer and autoincrement, double, currency.
+    match (kind, raw.len()) {
+        (b'I' | b'+', 4) => {
+            return Value::Integer(i64::from(i32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]])));
+        }
+        (b'O', 8) => return Value::Float(f64::from_le_bytes(raw.try_into().unwrap_or([0; 8]))),
+        (b'Y', 8) => {
+            return Value::Float(i64::from_le_bytes(raw.try_into().unwrap_or([0; 8])) as f64 / 10_000.0);
+        }
+        _ => {}
+    }
     let s = encoding.decode(raw);
     let t = s.trim_matches(|c: char| c == ' ' || c == '\0');
     match kind {
@@ -85,5 +96,18 @@ fn value(kind: u8, raw: &[u8], encoding: Encoding) -> Value {
         },
         _ if t.is_empty() => Value::Null,
         _ => Value::text(t),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binary_numbers() {
+        assert_eq!(value(b'I', &(-7i32).to_le_bytes(), Encoding::Guess), Value::Integer(-7));
+        assert_eq!(value(b'+', &12i32.to_le_bytes(), Encoding::Guess), Value::Integer(12));
+        assert_eq!(value(b'O', &2.5f64.to_le_bytes(), Encoding::Guess), Value::Float(2.5));
+        assert_eq!(value(b'Y', &25_000i64.to_le_bytes(), Encoding::Guess), Value::Float(2.5));
     }
 }

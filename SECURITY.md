@@ -7,6 +7,7 @@ fibreplan reads files from elsewhere, and network plans are confidential. These 
 
 Please report vulnerabilities privately through
 [GitHub security advisories](https://github.com/hupe1980/fibreplan/security/advisories/new). A check that is wrong
-or missing is best reported as a public issue that cites the GIS-Nebenbestimmungen; please do not attach real plans.
+or missing is best reported as a public issue that cites the GIS-Nebenbestimmungen; please do not attach real plans or
+their reports, which carry ids and positions.
 
 Until 1.0, only the latest release receives fixes.

@@ -10,12 +10,13 @@ every file it reads as untrusted.
 | Threat | Answer |
 |---|---|
 | The plan leaves your computer | the checker runs as WebAssembly in the browser. The module imports no functions, so it cannot reach the network; the page's content security policy allows connections only to its own origin and forms nowhere. CI checks both on every build |
+| The plan leaves through the page script | the script fetches its own module and nothing else; CI rejects a second `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `sendBeacon`. The JSON and GeoJSON downloads are made in the tab |
 | Report text runs as code | the checker inserts every message as text, never as HTML; CI rejects `innerHTML`, `eval` and their kind in its script |
 | An archive that unpacks to gigabytes | all entries together unpack to at most 1 GiB; a deflate stream stops at the size its entry claims |
 | A file that claims more than it holds | counts and offsets in ZIP, SHP and DBF are checked against the bytes before anything is allocated |
 | A huge GeoJSON | read as a stream, straight into the layer: memory stays in proportion to the file |
 | A plan built to be slow | reference chains and cycles are found in linear time; the checks that compare lines have a budget and name themselves as skipped when it runs out |
-| A file name with terminal escapes | control characters in names and values are escaped in the text report |
+| A file name with terminal escapes | control characters in names and values are escaped in the text report; the list of extra files names at most 20 |
 | Damaged input | a finding or an error, never a panic: every reader is fuzzed, and the library forbids `unsafe` code |
 | A compromised dependency | three runtime dependencies, all pure Rust; `cargo deny` checks licences and advisories in CI |
 
@@ -30,7 +31,8 @@ the page's static files from your own server.
 ## Not an approval
 
 fibreplan checks what the GIS-Nebenbestimmungen say can be checked from the files. The Projektträger decides whether a
-plan is accepted. Report a rule you believe is wrong as an issue that cites the text; please never attach a real plan.
+plan is accepted. Report a rule you believe is wrong as an issue that cites the text; please never attach a real plan,
+nor a report of one: reports carry ids and the positions of the objects to 0.1 m.
 
 ## Reporting a vulnerability
 
