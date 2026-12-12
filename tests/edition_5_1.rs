@@ -219,7 +219,7 @@ fn line_ends_meet_sites_or_lines() {
     parts[0][1] = Coord { x: 9.504, y: 51.002 };
     let report = run(&plan, Phase::Planning);
     let rules: Vec<_> = report.findings.iter().map(|f| f.rule).collect();
-    assert_eq!(rules, [Rule::LengthTooShort, Rule::LooseEnd, Rule::NotAlongRoute], "{report}");
+    assert_eq!(rules, [Rule::LengthTooShort, Rule::LooseEnd, Rule::NotAlongRoute, Rule::NoDuct], "{report}");
 }
 
 #[test]

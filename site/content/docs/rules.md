@@ -65,12 +65,16 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 | `LooseEnd` | Hinweis | Hinweis | a line ends neither at a site of Bauten und Netztechnik nor at another line of its layer (checklist) |
 | `HousingMissing` | Hinweis | – | a distributor (art 11–14) without a housing (art 30) at the same place (checklist) |
 | `SeveralConnectionPoints` | Hinweis | Hinweis | several HÜP/ApL (art 16) at the same place (checklist) |
-| `NotAlongRoute` | Hinweis | – | a connection that does not run along a duct or trench, or a duct not along a trench: *Verbindung ohne Leerrohr*, *Versatz* (checklist) |
+| `NotAlongRoute` | Hinweis | – | a connection along no duct or trench, or a duct along no trench: an offset between the layers (checklist) |
+| `NoDuct` | Hinweis | – | a new connection (`zustand` 1) along no duct (checklist); not for radio links (`verb_art` 4) or overhead cables, marked in `v_a_sonst` (*oberirdisch*, *Freileitung*) or by a trench with `verfahren` 10. 6.0 allows cables in trenches (2.5.4) |
+| `TrenchOverExistingDuct` | Hinweis | – | Trassenbau along an existing duct (`zustand` 1, 3 or 4) with no new duct beside it: the trench is not needed, or the duct is not existing (checklist) |
 | `CheckSkipped` | Hinweis | Hinweis | a plan too large for a check that compares lines: the check is named as left out, never silently passed |
 
-"The same place" is within 2 m. Lengths are measured on the GRS 80 ellipsoid. Findings about a place (`LooseEnd`,
-`HousingMissing`, `SeveralConnectionPoints`, `NotAlongRoute`, `OutsideGermany`) show each object's position in the
-text; every object with a geometry carries it in the JSON and the [findings GeoJSON](@/docs/command-line.md#findings-in-a-gis).
+"The same place" is within 2 m. A line runs along another within 5 m and leaves it when more than 10 m and 20 % of it
+do. Lengths are measured on the GRS 80 ellipsoid. Findings about a place (`LooseEnd`, `HousingMissing`,
+`SeveralConnectionPoints`, `NotAlongRoute`, `NoDuct`, `TrenchOverExistingDuct`, `OutsideGermany`) show in the text
+where they are: the loose end, the point, where the line leaves its route. The JSON and the
+[findings GeoJSON](@/docs/command-line.md#findings-in-a-gis) carry the position of every object with a geometry.
 
 ## What is not checked
 

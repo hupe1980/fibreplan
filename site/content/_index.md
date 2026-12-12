@@ -28,7 +28,7 @@ value = "5.1 + 6.0"
 label = "both editions in force, each with its own tables"
 
 [[extra.stats]]
-value = "36"
+value = "38"
 label = "rules, each with its basis in the text"
 
 [[extra.stats]]
@@ -90,6 +90,10 @@ a = "No. The checker runs in your browser with WebAssembly. The module has no wa
 [[extra.faq]]
 q = "What is the difference between a Fehler and a Hinweis?"
 a = "A Fehler breaks the text or a table: a required field is missing, a value is not allowed, a reference points to nothing. A Hinweis is what reviewers commonly ask about, such as a line ending nowhere or a cable not laid along a duct. The command line exits with 1 only on a Fehler."
+
+[[extra.faq]]
+q = "Does fibreplan check what the Projektträger's checklist asks about?"
+a = "For edition 5.1, yes: all five anomalies its checklist names, each as a Hinweis with its place. Line ends that touch nothing, several HÜP/ApL at one building, lines off their route, new cables without a duct, and new trenches where a duct already lies. Mark overhead cables in v_a_sonst, as the checklist advises, and they are not asked about."
 
 [[extra.faq]]
 q = "Can I check phase 1 or 3 of edition 6.0?"

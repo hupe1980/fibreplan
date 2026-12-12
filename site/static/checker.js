@@ -66,7 +66,9 @@ function element(tag, text, className) {
 
 const PHASES = ["Markterkundung", "Planung", "Zwischennachweis", "Verwendungsnachweis"];
 // Findings about a place show where each object is; the same rules as `Rule::is_about_place`.
-const PLACES = new Set(["LooseEnd", "SeveralConnectionPoints", "HousingMissing", "NotAlongRoute", "OutsideGermany"]);
+const PLACES = new Set([
+  "LooseEnd", "SeveralConnectionPoints", "HousingMissing", "NotAlongRoute", "NoDuct", "TrenchOverExistingDuct", "OutsideGermany",
+]);
 
 function place([x, y]) {
   const digits = Math.abs(x) <= 180 && Math.abs(y) <= 90 ? 6 : 2;

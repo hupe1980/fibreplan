@@ -213,78 +213,186 @@ struct Budget {
     work: usize,
 }
 
-/// 5.1: a cable lies in a duct or a trench, a duct in a trench. Reviewers ask about a line that runs elsewhere: a
-/// clear offset between the layers, or a new connection without a duct (checklist of the authority, 2025-07-01).
-fn along_routes(layers: &BTreeMap<LayerKind, &Layer>, budget: Budget, out: &mut Findings) {
-    let routes = |kinds: &[LayerKind]| -> Option<Result<Segments, ()>> {
-        let present: Vec<&Layer> = kinds.iter().filter_map(|k| layers.get(k).copied()).collect();
-        if present.is_empty() {
-            return None;
-        }
-        let mut segments = Segments::new(budget.pieces);
-        for layer in present {
-            for f in &layer.features {
-                for part in lines(f) {
-                    if !segments.insert(part) {
-                        return Some(Err(()));
+/// What a piece of the route index is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Piece {
+    /// Trassenbau; `overhead` with the optional `verfahren` 10 (fakultative GIS-NB 4.1).
+    Trench { overhead: bool },
+    /// Leerrohre by `zustand`: 1, 3, 4 existing; 2 new; otherwise unknown (not required in phase 2).
+    Duct(State),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Existing,
+    New,
+    Unknown,
+}
+
+impl Piece {
+    fn is_trench(self) -> bool {
+        matches!(self, Piece::Trench { .. })
+    }
+    fn is_duct(self) -> bool {
+        matches!(self, Piece::Duct(_))
+    }
+}
+
+/// Whether `v_a_sonst` marks an overhead cable, as the authority's checklist advises.
+fn overhead(text: Option<&str>) -> bool {
+    let text = text.unwrap_or_default().to_lowercase();
+    ["oberirdisch", "aufständer", "freileitung"].iter().any(|w| text.contains(w))
+}
+
+/// The length of a line off its route, and the first position off.
+type Off = (f64, Option<Coord>);
+
+/// For each of `N` measures, the length of the line that is off and the first position off; `None` once the work
+/// budget runs out. `off` says for a sample which measures it is off for.
+fn measure<const N: usize>(
+    feature: &Feature,
+    mut off: impl FnMut(Coord) -> Option<[bool; N]>,
+) -> Option<(f64, [Off; N])> {
+    let mut total = 0.0;
+    let mut result = [(0.0, None); N];
+    for part in lines(feature) {
+        for w in part.windows(2) {
+            for (p, metres) in geo::samples(w[0], w[1]) {
+                total += metres;
+                for (r, is_off) in result.iter_mut().zip(off(p)?) {
+                    if is_off {
+                        r.0 += metres;
+                        r.1.get_or_insert(p);
                     }
                 }
             }
         }
-        Some(Ok(segments))
-    };
-    let checks: [(LayerKind, &[LayerKind], &str); 2] = [
-        (
-            Connections,
-            &[Ducts, Trenches],
-            "verläuft nicht entlang eines Leerrohrs oder Trassenabschnitts (Verbindung ohne Leerrohr oder deutlicher \
-             Versatz)",
-        ),
-        (Ducts, &[Trenches], "verläuft nicht entlang eines Trassenabschnitts (deutlicher Versatz)"),
-    ];
-    for (kind, along, message) in checks {
-        let Some(&layer) = layers.get(&kind) else { continue };
+    }
+    Some((total, result))
+}
+
+/// Off its route: more than [`OFF_ROUTE_METRES`] and more than [`OFF_ROUTE_SHARE`] of the line.
+fn is_off(total: f64, (off, at): Off) -> Option<Coord> {
+    at.filter(|_| off > OFF_ROUTE_METRES && off > total * OFF_ROUTE_SHARE)
+}
+
+/// 5.1: a cable lies in a duct or a trench, a duct in a trench. Reviewers ask (checklist of the authority, 2025-07-01)
+/// about a clear offset between the layers (`NotAlongRoute`), a new connection without a duct (`NoDuct`), and new
+/// civil works where a duct already lies (`TrenchOverExistingDuct`). One index of trench and duct pieces and one work
+/// budget serve all three.
+fn along_routes(layers: &BTreeMap<LayerKind, &Layer>, budget: Budget, out: &mut Findings) {
+    let (trenches, ducts) = (layers.get(&Trenches).copied(), layers.get(&Ducts).copied());
+    // The layers checked, each only with something to compare it with.
+    let checked: Vec<(LayerKind, &Layer)> = [
+        (Connections, trenches.is_some() || ducts.is_some()),
+        (Ducts, trenches.is_some()),
+        (Trenches, ducts.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(kind, wanted)| Some((kind, *layers.get(&kind).filter(|_| wanted)?)))
+    .collect();
+    if checked.is_empty() {
+        return;
+    }
+
+    let mut index = Segments::new(budget.pieces);
+    let mut fits = true;
+    if let Some(layer) = trenches {
+        let method = layer.column("verfahren");
+        for f in &layer.features {
+            let piece = Piece::Trench { overhead: integer(f.at(method)) == Some(10) };
+            fits = fits && lines(f).iter().all(|part| index.insert(part, piece));
+        }
+    }
+    if let Some(layer) = ducts {
+        let state = layer.column("zustand");
+        for f in &layer.features {
+            let piece = Piece::Duct(match integer(f.at(state)) {
+                Some(1 | 3 | 4) => State::Existing,
+                Some(2) => State::New,
+                _ => State::Unknown,
+            });
+            fits = fits && lines(f).iter().all(|part| index.insert(part, piece));
+        }
+    }
+    if !fits {
+        for (kind, layer) in checked {
+            out.push(At::new(layer, kind, Edition::V5_1).finding(
+                Rule::CheckSkipped,
+                None,
+                None,
+                format!(
+                    "Lage zu Trassen und Leerrohren nicht geprüft: mehr als {} Linienstücke",
+                    budget.pieces
+                ),
+            ));
+        }
+        return;
+    }
+
+    let mut work = budget.work;
+    let mut covers = |p: Coord, accept: fn(Piece) -> bool| index.covers(p, ALONG, &mut work, accept);
+    for (kind, layer) in checked {
         let at = At::new(layer, kind, Edition::V5_1);
-        let segments = match routes(along) {
-            None => continue,
-            Some(Ok(segments)) => segments,
-            Some(Err(())) => {
+        let (art, state, other) =
+            (layer.column("verb_art"), layer.column("zustand"), layer.column("v_a_sonst"));
+        for (i, f) in layer.features.iter().enumerate() {
+            let measured = match kind {
+                Connections => {
+                    // A radio link (verb_art 4) runs in no duct or trench.
+                    if integer(f.at(art)) == Some(4) {
+                        continue;
+                    }
+                    let new = ducts.is_some()
+                        && integer(f.at(state)) == Some(1)
+                        && !overhead(f.at(other).as_text());
+                    measure(f, |p| {
+                        let route = covers(p, |t| t.is_trench() || t.is_duct())?;
+                        let duct =
+                            !new || covers(p, |t| t.is_duct() || t == Piece::Trench { overhead: true })?;
+                        Some([!route, !duct])
+                    })
+                }
+                Ducts => measure(f, |p| Some([!covers(p, Piece::is_trench)?, false])),
+                _ => measure(f, |p| {
+                    let existing = covers(p, |t| t == Piece::Duct(State::Existing))?;
+                    Some([false, existing && !covers(p, |t| t == Piece::Duct(State::New))?])
+                }),
+            };
+            let Some((total, [route, second])) = measured else {
                 out.push(at.finding(
                     Rule::CheckSkipped,
                     None,
                     None,
-                    format!(
-                        "Verlauf entlang der Trassen nicht geprüft: mehr als {} Linienstücke",
-                        budget.pieces
-                    ),
+                    "Lage zu Trassen und Leerrohren nicht zu Ende geprüft: Netz zu groß für diese Prüfung",
                 ));
-                continue;
+                return;
+            };
+            if let Some(p) = is_off(total, route) {
+                let message = if kind == Connections {
+                    "verläuft nicht entlang eines Leerrohrs oder Trassenabschnitts (deutlicher Versatz)"
+                } else {
+                    "verläuft nicht entlang eines Trassenabschnitts (deutlicher Versatz)"
+                };
+                out.push(at.finding_at(Rule::NotAlongRoute, i, p, message));
             }
-        };
-        let radio = layer.column("verb_art");
-        let mut work = budget.work;
-        'features: for (i, f) in layer.features.iter().enumerate() {
-            if kind == Connections && integer(f.at(radio)) == Some(4) {
-                continue;
-            }
-            let (mut total, mut off) = (0.0, 0.0);
-            for part in lines(f) {
-                for w in part.windows(2) {
-                    let Some((length, uncovered)) = segments.uncovered(w[0], w[1], ALONG, &mut work) else {
-                        out.push(at.finding(
-                            Rule::CheckSkipped,
-                            None,
-                            None,
-                            "Verlauf entlang der Trassen nicht zu Ende geprüft: Netz zu groß für diese Prüfung",
-                        ));
-                        break 'features;
-                    };
-                    total += length;
-                    off += uncovered;
-                }
-            }
-            if off > OFF_ROUTE_METRES && off > total * OFF_ROUTE_SHARE {
-                out.push(at.finding(Rule::NotAlongRoute, None, Some(i), message));
+            if let Some(p) = is_off(total, second) {
+                out.push(if kind == Connections {
+                    at.finding_at(
+                        Rule::NoDuct,
+                        i,
+                        p,
+                        "neue Verbindung (zustand 1) ohne Leerrohr; bei oberirdischer Verlegung in v_a_sonst angeben",
+                    )
+                } else {
+                    at.finding_at(
+                        Rule::TrenchOverExistingDuct,
+                        i,
+                        p,
+                        "Trassenbau entlang eines vor Ausbau vorhandenen Leerrohrs (zustand 1, 3 oder 4) ohne neues \
+                         Leerrohr",
+                    )
+                });
             }
         }
     }
@@ -311,26 +419,33 @@ mod tests {
         Layer::new(name, Format::GeoJson, Crs::Etrs89, fields, features)
     }
 
-    fn skipped(budget: Budget) -> Vec<String> {
+    /// The rules found with a budget; the ducts are existing, so a full check finds the trench along them.
+    fn found(budget: Budget) -> Vec<(Rule, String)> {
         let trenches = layer("Trassenbau", "trassenb", &[[(9.5, 51.0), (9.51, 51.0)]]);
-        let ducts = layer("Leerrohre", "lr_art", &[[(9.5, 51.0), (9.51, 51.0)], [(9.5, 51.0), (9.51, 51.0)]]);
+        let ducts =
+            layer("Leerrohre", "zustand", &[[(9.5, 51.0), (9.51, 51.0)], [(9.5, 51.0), (9.51, 51.0)]]);
         let layers = BTreeMap::from([(Trenches, &trenches), (Ducts, &ducts)]);
         let mut out = Findings::new();
         along_routes(&layers, budget, &mut out);
-        out.list.iter().filter(|f| f.rule == Rule::CheckSkipped).map(|f| f.message.clone()).collect()
+        out.list.iter().map(|f| (f.rule, f.message.clone())).collect()
     }
 
     #[test]
     fn a_check_over_budget_says_so() {
-        assert!(skipped(BUDGET).is_empty());
-        // A trench of 700 m is 14 pieces of 50 m.
+        let rules = |budget| found(budget).into_iter().map(|(rule, _)| rule).collect::<Vec<_>>();
+        assert_eq!(rules(BUDGET), [Rule::TrenchOverExistingDuct]);
+        // Ducts and trenches are both checked, so both are named as left out, and nothing else is reported.
+        let skipped = "Lage zu Trassen und Leerrohren nicht geprüft: mehr als 5 Linienstücke".to_string();
         assert_eq!(
-            skipped(Budget { pieces: 5, work: BUDGET.work }),
-            ["Verlauf entlang der Trassen nicht geprüft: mehr als 5 Linienstücke"]
+            found(Budget { pieces: 5, work: BUDGET.work }),
+            [(Rule::CheckSkipped, skipped.clone()), (Rule::CheckSkipped, skipped)]
         );
+        // Out of work, the check stops at once: one finding.
+        let unfinished =
+            "Lage zu Trassen und Leerrohren nicht zu Ende geprüft: Netz zu groß für diese Prüfung";
         assert_eq!(
-            skipped(Budget { pieces: BUDGET.pieces, work: 3 }),
-            ["Verlauf entlang der Trassen nicht zu Ende geprüft: Netz zu groß für diese Prüfung"]
+            found(Budget { pieces: BUDGET.pieces, work: 3 }),
+            [(Rule::CheckSkipped, unfinished.to_string())]
         );
     }
 }

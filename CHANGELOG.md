@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 (2026-12-12)
+
+All five anomalies of the authority's 5.1 checklist are now checked.
+
+- **New warnings (5.1):** `NoDuct`, a new connection (`zustand` 1) along no duct; `TrenchOverExistingDuct`, Trassenbau
+  along an existing duct (`zustand` 1, 3, 4) with no new duct beside it. Radio links and overhead cables marked as the
+  checklist advises (`v_a_sonst` *oberirdisch*, or a trench with `verfahren` 10) are exempt. Not in 6.0, which
+  provides for cables in trenches (2.5.4).
+- **Route findings are placed** where the line leaves its route, not at its start.
+- **Messages:** `LayerMissing` reads "fehlt; für die Phase … einzureichen"; `NotAlongRoute` no longer claims a missing
+  duct, which `NoDuct` now reports; a skipped route check says "Lage zu Trassen und Leerrohren nicht geprüft".
+
 ## 0.3.0 (2026-12-12)
 
 A hard cut: `FeatureRef` gains `position`, `--json` becomes `--format json`, and several severities follow the text.

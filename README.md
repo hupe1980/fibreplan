@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | References | `id_tech`, `id_netze`; feeding never in a circle | every auxiliary table, `b_n_id`, `lr_id`, `endv_id`, `abschn_id`; no cycles in 4.3 and 4.10 |
 | Geometry | points, lines, no line of one point, inside Germany | the same |
 | Lengths and reserves | `lae_kabel`, `lae_lr` × `anzahl`, `lr_reserv`, `f_a_reserv` | `lae_kabel`, `lae_mit`, reserves |
-| What reviewers ask | loose ends, a housing per distributor, several HÜP/ApL at one site, connections not along a duct | loose ends, several HÜP/ApL at one site, cables and ducts in no duct or trench, a cable in a trench and a duct, addresses outside the project area |
+| What reviewers ask | the five anomalies of the authority's checklist: loose ends, several HÜP/ApL at one site, lines off their route, new cables without a duct, trenches where a duct already lies; and a housing per distributor | loose ends, several HÜP/ApL at one site, cables and ducts in no duct or trench, a cable in a trench and a duct, addresses outside the project area |
 
 A **Fehler** breaks a rule of the GIS-Nebenbestimmungen; a **Hinweis** is what reviewers commonly ask about. Every rule
 and its basis: [Rules](https://hupe1980.github.io/fibreplan/docs/rules/). The report never says a plan is accepted;

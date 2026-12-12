@@ -32,7 +32,7 @@ value = "5.1 + 6.0"
 label = "beide geltenden Versionen, jede mit ihren Tabellen"
 
 [[extra.stats]]
-value = "36"
+value = "38"
 label = "Regeln, jede mit ihrer Grundlage im Text"
 
 [[extra.stats]]
@@ -94,6 +94,10 @@ a = "Nein. Geprüft wird mit WebAssembly in Ihrem Browser. Das Modul hat keinen 
 [[extra.faq]]
 q = "Was unterscheidet einen Fehler von einem Hinweis?"
 a = "Ein Fehler verletzt den Text oder eine Tabelle: ein Pflichtfeld fehlt, ein Wert ist nicht zulässig, eine Referenz zeigt ins Leere. Ein Hinweis nennt, wonach Prüfer häufig fragen, etwa eine Linie, die ins Leere läuft, oder eine Verbindung ohne Leerrohr."
+
+[[extra.faq]]
+q = "Prüft fibreplan die Auffälligkeiten aus dem Worksheet des Projektträgers?"
+a = "Für Version 5.1 ja, alle fünf, jede als Hinweis mit ihrer Lage: offene Linienenden, mehrere HÜP/ApL an einem Gebäude, Linien neben ihrer Trasse, neue Verbindungen ohne Leerrohr und Trassenbau, wo schon ein Leerrohr liegt. Kennzeichnen Sie oberirdische Kabel in v_a_sonst, wie das Worksheet empfiehlt, dann meldet fibreplan sie nicht."
 
 [[extra.faq]]
 q = "Welche Phasen prüft fibreplan?"

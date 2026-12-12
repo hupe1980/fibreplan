@@ -46,7 +46,7 @@ fn geojson_files_make_one_plan() {
     let out = fibreplan(&["-e", "5.1", "-p", "4", "tests/data/3.2.2.3 Verbindungen.geojson"]);
     let text = stdout(&out);
     assert!(text.starts_with("GIS-NB 5.1, Phase 4 (Verwendungsnachweis): "), "{text}");
-    assert!(text.contains("Bauten und Netztechnik: für die Phase 4"));
+    assert!(text.contains("Bauten und Netztechnik: fehlt; für die Phase 4"));
 }
 
 #[test]

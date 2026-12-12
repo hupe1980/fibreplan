@@ -144,10 +144,11 @@ fn between(a: Coord, b: Coord, t: f64) -> Coord {
     Coord { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
 }
 
-/// Line segments cut into pieces of at most [`PIECE`] metres, found through the same grid as [`Grid`].
-pub(crate) struct Segments {
+/// Line segments cut into pieces of at most [`PIECE`] metres, each with a tag, found through the same grid as
+/// [`Grid`].
+pub(crate) struct Segments<T> {
     cells: std::collections::HashMap<(i64, i64), Vec<usize>>,
-    pieces: Vec<(Coord, Coord)>,
+    pieces: Vec<(Coord, Coord, T)>,
     budget: usize,
 }
 
@@ -156,13 +157,20 @@ const PIECE: f64 = 50.0;
 /// The longest stretch one sample stands for, in metres.
 const SAMPLE: f64 = 10.0;
 
-impl Segments {
-    pub(crate) fn new(budget: usize) -> Segments {
+/// Points along the segment `a`–`b`, at most [`SAMPLE`] metres apart, each with the length it stands for.
+pub(crate) fn samples(a: Coord, b: Coord) -> impl Iterator<Item = (Coord, f64)> {
+    let length = distance(a, b);
+    let n = (length / SAMPLE).ceil().max(1.0) as usize;
+    (0..n).map(move |k| (between(a, b, (k as f64 + 0.5) / n as f64), length / n as f64))
+}
+
+impl<T: Copy> Segments<T> {
+    pub(crate) fn new(budget: usize) -> Segments<T> {
         Segments { cells: std::collections::HashMap::new(), pieces: Vec::new(), budget }
     }
 
     /// Adds a line; `false` once more pieces than the budget would be needed.
-    pub(crate) fn insert(&mut self, line: &[Coord]) -> bool {
+    pub(crate) fn insert(&mut self, line: &[Coord], tag: T) -> bool {
         for w in line.windows(2) {
             let n = (distance(w[0], w[1]) / PIECE).ceil().max(1.0);
             if n > (self.budget - self.pieces.len()) as f64 {
@@ -175,7 +183,7 @@ impl Segments {
                     between(w[0], w[1], (k + 1) as f64 / n as f64),
                 );
                 let index = self.pieces.len();
-                self.pieces.push((a, b));
+                self.pieces.push((a, b, tag));
                 let ((x0, y0), (x1, y1)) = (cell(a), cell(b));
                 for x in x0.min(x1)..=x0.max(x1) {
                     for y in y0.min(y1)..=y0.max(y1) {
@@ -187,32 +195,31 @@ impl Segments {
         true
     }
 
-    /// The length of the segment `a`–`b` in metres, and how much of it lies farther than `metres` from every piece;
-    /// `None` once `work` (pieces measured against) runs out.
-    pub(crate) fn uncovered(&self, a: Coord, b: Coord, metres: f64, work: &mut usize) -> Option<(f64, f64)> {
-        let length = distance(a, b);
-        let n = (length / SAMPLE).ceil().max(1.0) as usize;
-        let mut off = 0.0;
-        for k in 0..n {
-            let p = between(a, b, (k as f64 + 0.5) / n as f64);
-            let (cx, cy) = cell(p);
-            let mut covered = false;
-            for i in (cx - 1..=cx + 1)
-                .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
-                .filter_map(|k| self.cells.get(&k))
-                .flatten()
-            {
-                *work = work.checked_sub(1)?;
-                if to_segment(p, self.pieces[*i].0, self.pieces[*i].1) <= metres {
-                    covered = true;
-                    break;
-                }
+    /// Whether a piece whose tag `accept`s lies within `metres` of `p`; `None` once `work` (pieces measured against)
+    /// runs out.
+    pub(crate) fn covers(
+        &self,
+        p: Coord,
+        metres: f64,
+        work: &mut usize,
+        accept: impl Fn(T) -> bool,
+    ) -> Option<bool> {
+        let (cx, cy) = cell(p);
+        for i in (cx - 1..=cx + 1)
+            .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
+            .filter_map(|k| self.cells.get(&k))
+            .flatten()
+        {
+            let (a, b, tag) = self.pieces[*i];
+            if !accept(tag) {
+                continue;
             }
-            if !covered {
-                off += length / n as f64;
+            *work = work.checked_sub(1)?;
+            if to_segment(p, a, b) <= metres {
+                return Some(true);
             }
         }
-        Some((length, off))
+        Some(false)
     }
 }
 
@@ -251,14 +258,19 @@ mod tests {
         let p = Coord { x: 9.501, y: 51.0 + 3.0 / METRES_PER_DEGREE_Y };
         assert!((to_segment(p, a, b) - 3.0).abs() < 0.01);
         let mut s = Segments::new(100);
-        assert!(s.insert(&[a, b]));
+        assert!(s.insert(&[a, b], 'a'));
         assert_eq!(s.pieces.len(), 3);
-        let (length, off) = s.uncovered(a, b, 5.0, &mut 1000).unwrap();
-        assert!(length > 139.0 && off == 0.0);
+        let off = |s: &Segments<char>, from: Coord, to: Coord, accept: char, work: &mut usize| {
+            samples(from, to).try_fold(0.0, |off, (p, m)| {
+                Some(if s.covers(p, 5.0, work, |t| t == accept)? { off } else { off + m })
+            })
+        };
+        assert_eq!(off(&s, a, b, 'a', &mut 1000), Some(0.0));
+        // Pieces of another tag count neither as cover nor as work.
+        assert!((off(&s, a, b, 'b', &mut 0).unwrap() - distance(a, b)).abs() < 0.01);
         let shifted = |c: Coord| Coord { x: c.x, y: c.y + 20.0 / METRES_PER_DEGREE_Y };
-        let (_, off) = s.uncovered(shifted(a), shifted(b), 5.0, &mut 1000).unwrap();
-        assert!(s.uncovered(shifted(a), shifted(b), 5.0, &mut 3).is_none());
-        assert!((off - length).abs() < 0.5);
-        assert!(!Segments::new(2).insert(&[a, b]));
+        assert!((off(&s, shifted(a), shifted(b), 'a', &mut 1000).unwrap() - distance(a, b)).abs() < 0.5);
+        assert!(off(&s, shifted(a), shifted(b), 'a', &mut 3).is_none());
+        assert!(!Segments::new(2).insert(&[a, b], ()));
     }
 }

@@ -107,8 +107,12 @@ pub enum Rule {
     HousingMissing,
     /// Several HÜP/ApL at the same place. Warning.
     SeveralConnectionPoints,
-    /// A connection or duct whose line does not run along a duct or trench (5.1). Warning.
+    /// A connection or duct whose line does not run along a duct or trench: a clear offset (5.1). Warning.
     NotAlongRoute,
+    /// A new connection (`zustand` 1) that runs in no duct and is not marked as overhead (5.1, checklist). Warning.
+    NoDuct,
+    /// Trassenbau along an existing duct (`zustand` 1, 3, 4) without a new one (5.1, checklist). Warning.
+    TrenchOverExistingDuct,
     /// A check left out because the plan is too large for it. Warning.
     CheckSkipped,
     /// An id of the previous submission is gone. Warning.
@@ -133,6 +137,8 @@ impl Rule {
             | HousingMissing
             | SeveralConnectionPoints
             | NotAlongRoute
+            | NoDuct
+            | TrenchOverExistingDuct
             | CheckSkipped
             | IdGone => Severity::Warning,
             LengthTooShort | ExtraFile if edition == Edition::V6_0 => Severity::Warning,
@@ -143,7 +149,16 @@ impl Rule {
     /// Whether the finding is about a place, so the text names the position of each feature.
     pub fn is_about_place(self) -> bool {
         use Rule::*;
-        matches!(self, LooseEnd | SeveralConnectionPoints | HousingMissing | NotAlongRoute | OutsideGermany)
+        matches!(
+            self,
+            LooseEnd
+                | SeveralConnectionPoints
+                | HousingMissing
+                | NotAlongRoute
+                | NoDuct
+                | TrenchOverExistingDuct
+                | OutsideGermany
+        )
     }
 }
 
@@ -579,7 +594,8 @@ fn extra_files(plan: &Plan, edition: Edition) -> Option<Finding> {
 fn missing_layers(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, phase: Phase, out: &mut Findings) {
     for &kind in edition.kinds() {
         if kind.required_in(edition, phase) && !layers.contains_key(&kind) {
-            let mut finding = Finding::new(Rule::LayerMissing, format!("für die {phase} einzureichen"));
+            let mut finding =
+                Finding::new(Rule::LayerMissing, format!("fehlt; für die {phase} einzureichen"));
             finding.kind = Some(kind);
             finding.section = kind.section(edition);
             out.push(finding);
