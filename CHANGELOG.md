@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 (2026-12-14)
+
+- **Fix:** `SeveralConnectionPoints` names every HÜP/ApL of a site. In 0.5.0 a site with more HÜP/ApL than a grid
+  cell lists at once lost the rest, and the check slowed to seconds on such a site; it is linear again.
+
 ## 0.5.0 (2026-12-14)
 
 A hard cut: findings are keys with typed values, in German or English.

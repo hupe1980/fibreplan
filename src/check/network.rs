@@ -59,31 +59,40 @@ pub(super) fn check(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out:
                 out.push(at.finding(Some("art"), Some(i), Message::new(Key::HousingMissing).int("art", 30)));
             }
         }
-        // One finding per site: the HÜP/ApL within the same place of the first one not yet named. Sites start more
-        // than SAME_PLACE apart, so each point is looked at a bounded number of times, however many stand together.
-        let mut seen = vec![false; layer.features.len()];
+        // One finding per site. Each HÜP/ApL is joined to the first other one at the same place, as 0.4 asked
+        // whether there is any: one short look per point, however many stand together. A site is what that joins.
+        let mut parent: Vec<usize> = (0..layer.features.len()).collect();
+        fn root(parent: &mut [usize], mut i: usize) -> usize {
+            while parent[i] != i {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            i
+        }
+        let mut several = Vec::new();
         for (i, f) in layer.features.iter().enumerate() {
-            if seen[i] || integer(f.at(art)) != Some(16) {
+            if integer(f.at(art)) != Some(16) {
                 continue;
             }
             let Some(c) = point(f) else { continue };
-            let mut site = vec![i];
-            seen[i] = true;
-            for &j in connection_points.near(c, SAME_PLACE) {
-                if !seen[j] {
-                    seen[j] = true;
-                    site.push(j);
-                }
+            if let Some(&j) = connection_points.near(c, SAME_PLACE).find(|&&j| j != i) {
+                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                parent[a.max(b)] = a.min(b);
+                several.push(i);
             }
-            if site.len() > 1 {
-                site.sort_unstable();
-                let features = site.into_iter().map(|j| at.feature_ref(j, None)).collect();
-                out.push_group(at.with(
-                    Some("art"),
-                    features,
-                    Message::new(Key::SeveralConnectionPoints).int("art", 16),
-                ));
-            }
+        }
+        let mut sites: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for i in several {
+            let site = root(&mut parent, i);
+            sites.entry(site).or_default().push(i);
+        }
+        for site in sites.into_values() {
+            let features = site.into_iter().map(|j| at.feature_ref(j, None)).collect();
+            out.push_group(at.with(
+                Some("art"),
+                features,
+                Message::new(Key::SeveralConnectionPoints).int("art", 16),
+            ));
         }
     }
 

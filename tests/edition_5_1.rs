@@ -340,6 +340,7 @@ fn a_long_feeding_chain_is_quick() {
     let facilities = layer(&mut plan, LayerKind::Facilities);
     let template = facilities.features[5].clone();
     let n = 100_000;
+    assert_eq!(template.get("art"), &Value::Integer(16));
     for i in 0..n {
         let mut f = template.clone();
         f.set("id", Value::Integer(1000 + i));
@@ -357,6 +358,10 @@ fn a_long_feeding_chain_is_quick() {
     assert!(start.elapsed().as_secs_f64() < limit, "{:?}", start.elapsed());
     let cycle = report.findings.iter().find(|f| f.rule == Rule::ReferenceCycle).unwrap();
     assert_eq!(cycle.features.len(), n as usize);
+    // All copies stand at the template's place: one site, one finding that names every HÜP/ApL there.
+    let sites: Vec<_> = report.findings.iter().filter(|f| f.rule == Rule::SeveralConnectionPoints).collect();
+    assert_eq!(sites.len(), 1);
+    assert_eq!(sites[0].features.len(), n as usize + 1);
 }
 
 #[test]
