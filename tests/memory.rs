@@ -54,7 +54,7 @@ fn memory_in_proportion_to_the_upload() {
     assert!(used < 2 * 8 * MIB, "{} MiB for a budget of 8 MiB", used / MIB);
     let report = check(&plan, Edition::V6_0, Phase::FinalReport);
     let finding = report.findings.iter().find(|f| f.rule == Rule::Unreadable).unwrap();
-    assert!(finding.message.contains("entpackt größer als 8 MiB"), "{report}");
+    assert!(finding.message.to_string().contains("entpackt größer als 8 MiB"), "{report}");
 
     // Several entries, each within the budget, together over it: the budget is for the whole archive.
     let zeros = vec![0u8; 4 * MIB];
@@ -69,7 +69,10 @@ fn memory_in_proportion_to_the_upload() {
     let (used, plan) = peak(|| Plan::from_zip_with_budget(&archive, 8 * MIB).unwrap());
     assert!(used < 2 * 8 * MIB, "{} MiB for a budget of 8 MiB", used / MIB);
     let report = check(&plan, Edition::V6_0, Phase::FinalReport);
-    assert!(report.findings.iter().any(|f| f.message.contains("entpackt größer als 8 MiB")), "{report}");
+    assert!(
+        report.findings.iter().any(|f| f.message.to_string().contains("entpackt größer als 8 MiB")),
+        "{report}"
+    );
 
     // An entry that claims 1 MiB but unpacks to 64: stopped at the claim.
     let archive = zip_with(&[("4.9 Leerrohre.geojson", &bomb, 8, MIB as u32)]);

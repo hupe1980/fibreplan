@@ -6,6 +6,7 @@
 //! bits, and a crafted offset must not wrap.
 
 use crate::Error;
+use crate::check::{Arg, Key, Message};
 
 pub(crate) struct Entry {
     pub(crate) name: String,
@@ -34,18 +35,7 @@ impl Budget {
 
     fn too_large(&mut self) -> Error {
         self.exhausted = true;
-        Error::Format(format!("Archiv entpackt größer als {}, Rest nicht gelesen", size(self.limit)))
-    }
-}
-
-fn size(bytes: usize) -> String {
-    const MIB: usize = 1 << 20;
-    if bytes >= 1 << 30 && bytes.is_multiple_of(1 << 30) {
-        format!("{} GiB", bytes >> 30)
-    } else if bytes >= MIB {
-        format!("{} MiB", bytes / MIB)
-    } else {
-        format!("{bytes} Byte")
+        Error::from(Message::new(Key::ZipTooLarge).with("limit", Arg::Bytes(self.limit as u64)))
     }
 }
 
@@ -58,7 +48,7 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 }
 
 fn broken() -> Error {
-    Error::Format("ZIP-Archiv beschädigt".into())
+    Error::new(Key::ZipBroken)
 }
 
 /// `a + b + …`, or the error for a broken archive when it overflows.
@@ -76,11 +66,11 @@ pub(crate) fn entries(b: &[u8]) -> Result<Vec<Entry>, Error> {
     let end = (search_from..b.len().saturating_sub(21))
         .rev()
         .find(|&i| u32_at(b, i) == Some(0x0605_4b50))
-        .ok_or_else(|| Error::Format("keine ZIP-Datei".into()))?;
+        .ok_or_else(|| Error::new(Key::NotZip))?;
     let count = u16_at(b, add(&[end, 10])?).ok_or_else(broken)?;
     let directory = u32_at(b, add(&[end, 16])?).ok_or_else(broken)?;
     if count == 0xffff || directory == 0xffff_ffff {
-        return Err(Error::Format("ZIP64 wird nicht unterstützt".into()));
+        return Err(Error::new(Key::Zip64));
     }
     let mut at = usize_of(directory)?;
     // Each directory record takes at least 46 bytes: a count the bytes cannot hold is a lie.
@@ -117,7 +107,7 @@ pub(crate) fn entries(b: &[u8]) -> Result<Vec<Entry>, Error> {
             continue;
         }
         if flags & 1 != 0 {
-            return Err(Error::Format(format!("{name}: verschlüsselt")));
+            return Err(Error::from(Message::new(Key::ZipEncrypted).text_value("entry", name)));
         }
         if u32_at(b, local) != Some(0x0403_4b50) {
             return Err(broken());
@@ -148,11 +138,11 @@ impl Entry {
             // At most the size the directory claims, and that is within the budget: an entry that unpacks to more
             // stops here.
             8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, self.size)
-                .map_err(|_| Error::Format("nicht zu entpacken".into()))?,
-            other => return Err(Error::Format(format!("Kompression {other} wird nicht unterstützt"))),
+                .map_err(|_| Error::new(Key::ZipInflate))?,
+            other => return Err(Error::from(Message::new(Key::ZipMethod).int("method", other))),
         };
         if data.len() != self.size {
-            return Err(Error::Format("Länge stimmt nicht".into()));
+            return Err(Error::new(Key::ZipLength));
         }
         budget.left -= data.len();
         Ok(data)

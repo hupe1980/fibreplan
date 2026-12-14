@@ -122,3 +122,25 @@ fn errors_cannot_drive_the_terminal() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn english_on_request() {
+    let out = fibreplan(&["-e", "5.1", "-p", "2", "--lang", "en", "tests/data/loose-end.zip"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.starts_with("GIS-NB 5.1, phase 2 (Planung): 0 errors, 3 warnings\n"), "{text}");
+    assert!(
+        text.contains("Warning in 3.2.2.1 Trassenbau: line end without a point of Bauten und Netztechnik"),
+        "{text}"
+    );
+    assert!(text.contains("object 4 (id 4) at 9.504000, 51.001000"), "{text}");
+    let json =
+        stdout(&fibreplan(&["-e", "5.1", "-p", "2", "-l", "en", "-f", "json", "tests/data/loose-end.zip"]));
+    assert!(json.contains(r#""lang":"en""#) && json.contains(r#""key":"LooseEnd""#), "{json}");
+    let unreadable = fibreplan(&["-e", "5.1", "-p", "4", "--lang=en", "Cargo.toml"]);
+    assert_eq!(unreadable.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&unreadable.stderr).contains("not valid GeoJSON"));
+    let wrong = fibreplan(&["-e", "5.1", "-p", "2", "--lang", "fr", "tests/data/plan.zip"]);
+    assert_eq!(wrong.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("unknown language \"fr\": de or en"));
+}

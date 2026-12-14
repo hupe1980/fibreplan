@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::{At, Finding, Findings, Rule, id_key, integer};
+use super::{Arg, At, Finding, Findings, Key, Message, Term, id_key, integer, targets};
 use crate::plan::{Layer, Plan};
 use crate::spec::{Edition, LayerKind};
 
@@ -38,14 +38,14 @@ const CYCLES_5_1: &[(LayerKind, &str, &str)] = &[(Facilities, "id", "id_tech")];
 const CYCLES_6_0: &[(LayerKind, &str, &str)] =
     &[(FacilityLinks, "bn_id_an", "bn_id_auf"), (DuctNesting, "lr_id_inn", "lr_id_aus")];
 
-fn noun(kind: LayerKind) -> &'static str {
+fn noun(kind: LayerKind) -> Term {
     match kind {
-        Facilities => "kein Objekt in Bauten und Netztechnik",
-        Ducts => "kein Leerrohr",
-        Trenches => "kein Trassenabschnitt",
-        Connections => "keine Verbindung",
-        EndUsers => "kein Endverbraucher",
-        _ => "kein Objekt",
+        Facilities => targets::FACILITY,
+        Ducts => targets::DUCT,
+        Trenches => targets::TRENCH,
+        Connections => targets::CONNECTION,
+        EndUsers => targets::END_USER,
+        _ => targets::OBJECT,
     }
 }
 
@@ -72,13 +72,14 @@ pub(super) fn check(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out:
             }
             let Some(key) = id_key(value) else { continue };
             if !ids.contains(&key) {
-                let hint = if field == "id_tech" { " (ohne Mitversorgung: -1)" } else { "" };
-                let finding = at.finding(
-                    Rule::UnknownReference,
-                    Some(field),
-                    Some(i),
-                    format!("{field} {key}: {} mit dieser {id_field}{hint}", noun(target)),
-                );
+                let text =
+                    if field == "id_tech" { Key::UnknownReferenceIdTech } else { Key::UnknownReference };
+                let message = Message::new(text)
+                    .text_value("field", field)
+                    .text_value("id", key)
+                    .with("target", Arg::Term(noun(target)))
+                    .text_value("idField", id_field);
+                let finding = at.finding(Some(field), Some(i), message);
                 // 6.0 4.4 calls b_n_id the object's own id, not a reference (ERRATA): a warning only.
                 out.push(if kind == ResilientFacilities { finding.warning() } else { finding });
             }
@@ -111,15 +112,13 @@ fn connection_points(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings) {
         let Some(key) = id_key(f.at(column)) else { continue };
         match arts.get(&key) {
             None | Some(Some(12 | 14 | 16)) => {}
-            Some(art) => out.push(at.finding(
-                Rule::UnexpectedReference,
-                Some("id_netze"),
-                Some(i),
-                format!(
-                    "id_netze verweist auf art {}, erwartet ist HÜP/ApL (16), GF-Vt (14) oder GF-HVt (12)",
-                    art.map_or("leer".into(), |a| a.to_string())
-                ),
-            )),
+            Some(art) => {
+                let message = match art {
+                    Some(art) => Message::new(Key::UnexpectedReference).int("art", *art),
+                    None => Message::new(Key::UnexpectedReferenceEmpty),
+                };
+                out.push(at.finding(Some("id_netze"), Some(i), message));
+            }
         }
     }
 }
@@ -150,26 +149,25 @@ fn find_cycles(at: &At<'_>, from: &str, to: &str, out: &mut Findings) {
     for &c in &component {
         size[c] += 1;
     }
+    // One finding per cycle: the rows of one strongly connected component.
+    let mut cycles: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for &(a, b, i) in &edges {
         if component[a] == component[b] && (a == b || size[component[a]] > 1) {
-            // 6.0 asks for a direction "eindeutig" (2.5.3 Mitversorgung, 2.5.4 Einzug); 5.1 does not say it.
-            let finding = match (at.edition, at.kind) {
-                (Edition::V5_1, _) => at.finding(Rule::ReferenceCycle, Some(to), Some(i), format!("{to} führt im Kreis")).warning(),
-                (_, FacilityLinks) => at.finding(
-                    Rule::ReferenceCycle,
-                    Some(to),
-                    Some(i),
-                    format!("{to} führt im Kreis: wer wen mitversorgt, ist eindeutig abzubilden (2.5.3)"),
-                ),
-                _ => at.finding(
-                    Rule::ReferenceCycle,
-                    Some(to),
-                    Some(i),
-                    format!("{to} führt im Kreis: welches Leerrohr in welches eingezogen ist, muss eindeutig sein (2.5.4)"),
-                ),
-            };
-            out.push(finding);
+            cycles.entry(component[a]).or_default().push(i);
         }
+    }
+    let mut cycles: Vec<Vec<usize>> = cycles.into_values().collect();
+    cycles.sort_unstable_by_key(|rows| rows[0]);
+    // 6.0 asks for a direction "eindeutig" (2.5.3 Mitversorgung, 2.5.4 Einzug); 5.1 does not say it.
+    let key = match (at.edition, at.kind) {
+        (Edition::V5_1, _) => Key::ReferenceCycle,
+        (_, FacilityLinks) => Key::ReferenceCycleFeeding,
+        _ => Key::ReferenceCycleNesting,
+    };
+    for rows in cycles {
+        let features = rows.into_iter().map(|i| at.feature_ref(i, None)).collect();
+        let finding = at.with(Some(to), features, Message::new(key).text_value("field", to));
+        out.push_group(if at.edition == Edition::V5_1 { finding.warning() } else { finding });
     }
 }
 
@@ -243,29 +241,23 @@ fn ids(layers: &BTreeMap<LayerKind, &Layer>, sources: &[(LayerKind, &str)]) -> O
 /// 6.0: a cable lies in a duct or directly in a trench; a duct in a trench or in another duct. The auxiliary tables
 /// say where; a line none of them names is in the air.
 fn not_assigned(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings) {
-    type Check = (LayerKind, &'static str, &'static [(LayerKind, &'static str)], &'static str);
+    type Check = (LayerKind, &'static str, &'static [(LayerKind, &'static str)], Key);
     let checks: [Check; 2] = [
         (
             Connections,
             "verb_id",
             &[(ConnectionDucts, "verb_id"), (TrenchConnections, "verb_id")],
-            "weder einem Leerrohr (Verbindung_Leerrohr) noch einem Trassenabschnitt (Trasse_Verbindung) zugeordnet",
+            Key::NotAssignedConnection,
         ),
-        (
-            Ducts,
-            "lr_id",
-            &[(TrenchDucts, "lr_id"), (DuctNesting, "lr_id_inn")],
-            "weder einem Trassenabschnitt (Trasse_Leerrohr) noch einem äußeren Leerrohr (Leerrohr_Leerrohr) \
-             zugeordnet",
-        ),
+        (Ducts, "lr_id", &[(TrenchDucts, "lr_id"), (DuctNesting, "lr_id_inn")], Key::NotAssignedDuct),
     ];
-    for (kind, field, sources, message) in checks {
+    for (kind, field, sources, key) in checks {
         let (Some(&layer), Some(assigned)) = (layers.get(&kind), ids(layers, sources)) else { continue };
         let at = At::new(layer, kind, Edition::V6_0);
         let column = layer.column(field);
         for (i, f) in layer.features.iter().enumerate() {
             if id_key(f.at(column)).is_some_and(|id| !assigned.contains(&id)) {
-                out.push(at.finding(Rule::NotAssigned, Some(field), Some(i), message));
+                out.push(at.finding(Some(field), Some(i), Message::new(key)));
             }
         }
     }
@@ -283,13 +275,7 @@ fn in_trench_and_duct(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings) 
     let column = direct.column("verb_id");
     for (i, f) in direct.features.iter().enumerate() {
         if id_key(f.at(column)).is_some_and(|id| in_ducts.contains(&id)) {
-            out.push(at.finding(
-                Rule::CableInTrenchAndDuct,
-                Some("verb_id"),
-                Some(i),
-                "Verbindung auch in Verbindung_Leerrohr: Trasse_Verbindung ist nicht für Kabel in einem Leerrohr zu \
-                 verwenden (2.5.4)",
-            ));
+            out.push(at.finding(Some("verb_id"), Some(i), Message::new(Key::CableInTrenchAndDuct)));
         }
     }
 }
@@ -308,12 +294,7 @@ fn not_in_project_area(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings)
             if let Some(id) = id_key(f.at(uuid))
                 && !area.contains(&id)
             {
-                out.push(at.finding(
-                    Rule::NotInProjectArea,
-                    Some("uuid"),
-                    Some(i),
-                    "keine Adresse im Projektgebiet nach Vergabeverfahren",
-                ));
+                out.push(at.finding(Some("uuid"), Some(i), Message::new(Key::NotInProjectArea)));
             }
         }
     }
@@ -322,7 +303,7 @@ fn not_in_project_area(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings)
 /// Compares a plan with the previous submission: ids are kept for the same object across the phases (5.1 3.2, 6.0
 /// 2.3 and 2.5.2).
 ///
-/// Returns a [`Rule::IdGone`] warning for every id of the previous plan that the new plan no longer has, by layer. The
+/// Returns a [`Rule::IdGone`](super::Rule::IdGone) warning for every id of the previous plan that the new plan no longer has, by layer. The
 /// features named are those of the previous plan.
 pub fn compare(previous: &Plan, plan: &Plan, edition: Edition) -> Vec<Finding> {
     let mut out = Findings::new();
@@ -338,12 +319,7 @@ pub fn compare(previous: &Plan, plan: &Plan, edition: Edition) -> Vec<Finding> {
         let column = before.column(id_field);
         for (i, f) in before.features.iter().enumerate() {
             if id_key(f.at(column)).is_some_and(|id| !now.contains(&id)) {
-                out.push(at.finding(
-                    Rule::IdGone,
-                    Some(id_field),
-                    Some(i),
-                    "in der vorigen Einreichung vorhanden, jetzt nicht mehr",
-                ));
+                out.push(at.finding(Some(id_field), Some(i), Message::new(Key::IdGone)));
             }
         }
     }

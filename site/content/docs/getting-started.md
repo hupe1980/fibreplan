@@ -9,9 +9,9 @@ search_title = "Getting started: check a GIS-NB network plan"
 
 ## In the browser
 
-Open the [checker](@/checker.md), choose the edition your funding decision names and the phase, and drop the ZIP or
-the GeoJSON files. The report appears below; *Bericht als JSON* saves it, *Befunde als GeoJSON* saves the findings
-as points to lay over the plan in QGIS. The files stay in your browser.
+Open the [checker](@/checker-en.md) ([Deutsch](@/checker.md)), choose the edition your funding decision names and the
+phase, and drop the ZIP or the GeoJSON files. The report appears below; *Report as JSON* saves it, *Findings as
+GeoJSON* saves the findings as points to lay over the plan in QGIS. The files stay in your browser.
 
 ## On the command line
 
@@ -40,19 +40,20 @@ cargo add fibreplan
 ```
 
 ```rust
-use fibreplan::{Edition, Phase, Plan, Severity, check};
+use fibreplan::{Edition, Lang, Phase, Plan, Severity, check};
 
 let bytes = std::fs::read("netzplan.zip")?;
 let plan = Plan::from_zip(&bytes)?;
 let report = check(&plan, Edition::V6_0, Phase::FinalReport);
 
-print!("{report}"); // the text above
+print!("{report}"); // the text above; report.display(Lang::En) in English
 for finding in report.errors() {
     assert_eq!(finding.severity, Severity::Error);
-    println!("{:?} in {:?}: {}", finding.rule, finding.kind, finding.message);
+    // A stable key (`ExplanationMissing`), its typed values, and the text in either language.
+    println!("{} {:?}: {}", finding.message.key().name(), finding.message.values(), finding.message.text(Lang::En));
 }
-let json = report.to_json(); // or serialise the report with any serde serialiser
-let points = report.to_geojson(); // the findings as points, each at `FeatureRef::position`
+let json = report.to_json(Lang::En); // or report.serialize_in(lang) with any serde serialiser
+let points = report.to_geojson(Lang::De); // the findings as points, each at `FeatureRef::position`
 ```
 
 [`Plan::add`](https://docs.rs/fibreplan/latest/fibreplan/struct.Plan.html#method.add) takes a file name and its bytes

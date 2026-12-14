@@ -10,6 +10,7 @@ pub(crate) mod zip;
 use std::sync::Arc;
 
 use crate::Error;
+use crate::check::{Key, Message};
 use crate::plan::{Crs, Feature, Format, Layer};
 
 /// How the text of a DBF table is decoded.
@@ -61,11 +62,9 @@ pub(crate) fn shapefile(
     let shapes = shp::read(shp)?;
     let table = dbf::read(dbf, encoding)?;
     if shapes.len() != table.records.len() {
-        return Err(Error::Format(format!(
-            "SHP mit {} Objekten, DBF mit {} Datensätzen",
-            shapes.len(),
-            table.records.len()
-        )));
+        return Err(Error::from(
+            Message::new(Key::ShpDbfCount).int("shapes", shapes.len()).int("records", table.records.len()),
+        ));
     }
     let fields: Arc<[String]> = table.fields.into();
     let features = shapes

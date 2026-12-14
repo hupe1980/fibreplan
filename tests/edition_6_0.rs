@@ -53,7 +53,7 @@ fn phases_1_and_3_have_no_plan() {
     for (phase, section) in [(Phase::MarketSurvey, "2.3.1"), (Phase::InterimReport, "2.3.3")] {
         let report = run(&plan(), phase);
         assert_eq!(rules(&report), [(Rule::NoPlanInPhase, None, vec![])]);
-        assert!(report.findings[0].message.contains(section));
+        assert!(report.findings[0].message.to_string().contains(section));
     }
 }
 
@@ -70,7 +70,7 @@ fn geojson_only_in_wgs84() {
         [(Rule::WrongFormat, None, vec![]), (Rule::WrongCrs, None, vec![])],
         "{report}"
     );
-    assert!(report.findings[1].message.ends_with("verlangt ist WGS84 (EPSG:4326)"));
+    assert!(report.findings[1].message.to_string().ends_with("verlangt ist WGS84 (EPSG:4326)"));
 }
 
 #[test]
@@ -110,12 +110,13 @@ fn every_reference_resolves() {
     set(&mut plan, LayerKind::SharedLaying, 0, "abschn_id", Value::text("T-9"));
     set(&mut plan, LayerKind::Resilience, 0, "endv_id", Value::text("E-9"));
     let report = run(&plan, Phase::FinalReport);
-    let got: Vec<_> = report
+    let texts: Vec<_> = report
         .findings
         .iter()
         .filter(|f| f.rule == Rule::UnknownReference)
-        .map(|f| (f.section, f.message.as_str()))
+        .map(|f| (f.section, f.message.to_string()))
         .collect();
+    let got: Vec<_> = texts.iter().map(|(s, m)| (*s, m.as_str())).collect();
     assert_eq!(
         got,
         [
@@ -177,7 +178,7 @@ fn conditional_fields() {
         ],
         "{report}"
     );
-    assert!(report.findings[1].message.starts_with("bei art 16 Pflichtfeld leer"));
+    assert!(report.findings[1].message.to_string().starts_with("bei art 16 Pflichtfeld leer"));
 }
 
 #[test]
@@ -286,11 +287,14 @@ fn a_plan_of_the_other_edition_is_named() {
     assert_eq!(hint.rule, Rule::OtherEdition);
     assert!(report.findings[1..].iter().all(|f| f.rule == Rule::LayerMissing));
     assert!(report.has_errors());
-    assert!(hint.message.contains("Version 5.1"));
+    assert!(hint.message.to_string().contains("Version 5.1"));
     assert!(report.findings.iter().all(|f| f.rule != Rule::UnknownLayer));
     let report = check(&plan(), Edition::V5_1, Phase::FinalReport);
     assert!(
-        report.findings.iter().any(|f| f.rule == Rule::OtherEdition && f.message.contains("Version 6.0"))
+        report
+            .findings
+            .iter()
+            .any(|f| f.rule == Rule::OtherEdition && f.message.to_string().contains("Version 6.0"))
     );
 }
 
@@ -389,7 +393,7 @@ fn a_cable_in_a_trench_and_a_duct() {
     let report = run(&plan, Phase::FinalReport);
     let found = report.findings.iter().find(|f| f.rule == Rule::CableInTrenchAndDuct).expect("finding");
     assert_eq!(found.severity, Severity::Warning);
-    assert!(found.message.ends_with("(2.5.4)"));
+    assert!(found.message.to_string().ends_with("(2.5.4)"));
 }
 
 #[test]
@@ -401,7 +405,12 @@ fn cycles_cite_the_direction() {
     back.set("bn_id_an", Value::text("BN-1"));
     links.features.push(back);
     let report = run(&plan, Phase::FinalReport);
-    assert!(report.findings.iter().all(|f| f.severity == Severity::Error && f.message.ends_with("(2.5.3)")));
+    assert!(
+        report
+            .findings
+            .iter()
+            .all(|f| f.severity == Severity::Error && f.message.to_string().ends_with("(2.5.3)"))
+    );
 }
 
 #[test]

@@ -8,9 +8,12 @@ use crate::plan::{Coord, Crs, Feature, Format, Geometry, Layer, Plan, Value};
 use crate::spec::{Edition, FieldType, LayerKind, Need, Phase, Shape};
 
 mod json;
+mod message;
 mod network;
 mod relations;
 
+pub use message::{Arg, Key, Lang, Message, Term};
+pub(crate) use message::{json as json_terms, targets};
 pub use network::SAME_PLACE;
 pub use relations::compare;
 
@@ -24,12 +27,22 @@ pub enum Severity {
     Warning,
 }
 
+impl Severity {
+    /// The word for it: *Fehler*/*Hinweis*, *error*/*warning*.
+    pub fn text(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Severity::Error, Lang::De) => "Fehler",
+            (Severity::Warning, Lang::De) => "Hinweis",
+            (Severity::Error, Lang::En) => "error",
+            (Severity::Warning, Lang::En) => "warning",
+        }
+    }
+}
+
+/// German.
 impl fmt::Display for Severity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Severity::Error => "Fehler",
-            Severity::Warning => "Hinweis",
-        })
+        f.write_str(self.text(Lang::De))
     }
 }
 
@@ -174,16 +187,6 @@ pub struct FeatureRef {
     pub position: Option<Coord>,
 }
 
-impl fmt::Display for FeatureRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Objekt {}", self.index + 1)?;
-        if let Some(id) = &self.id {
-            write!(f, " (id {})", Clean(id))?;
-        }
-        Ok(())
-    }
-}
-
 /// A position as text: `9.500000, 51.000000`; two decimals for values outside degrees, such as metres.
 pub(crate) struct Place(pub(crate) Coord);
 
@@ -215,22 +218,28 @@ pub struct Finding {
     pub field: Option<String>,
     /// The features, in order. Findings that differ only in the feature are merged.
     pub features: Vec<FeatureRef>,
-    /// What is wrong, in the words of the GIS-Nebenbestimmungen.
-    pub message: String,
+    /// What is wrong, in the words of the GIS-Nebenbestimmungen: a key and its values, as text in German or English.
+    pub message: Message,
 }
 
 impl Finding {
-    pub(crate) fn new(rule: Rule, message: impl Into<String>) -> Finding {
+    /// A finding of the message's rule, an error until made a warning.
+    pub(crate) fn new(message: Message) -> Finding {
         Finding {
-            rule,
+            rule: message.key().rule(),
             severity: Severity::Error,
             kind: None,
             section: None,
             layer: None,
             field: None,
             features: Vec::new(),
-            message: message.into(),
+            message,
         }
+    }
+
+    /// The finding as one line of text in a language, as the text report writes it.
+    pub fn display(&self, lang: Lang) -> impl fmt::Display + '_ {
+        Line { finding: self, lang }
     }
 
     fn warning(mut self) -> Finding {
@@ -255,38 +264,67 @@ impl fmt::Display for Clean<'_> {
     }
 }
 
+/// German.
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.severity)?;
-        let label = match (self.section, self.kind) {
+        self.display(Lang::De).fmt(f)
+    }
+}
+
+struct Line<'a> {
+    finding: &'a Finding,
+    lang: Lang,
+}
+
+impl fmt::Display for Line<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (finding, lang) = (self.finding, self.lang);
+        write!(f, "{}", capitalised(finding.severity.text(lang)))?;
+        let label = match (finding.section, finding.kind) {
             (Some(section), Some(kind)) => Some(format!("{section} {}", kind.title())),
             (None, Some(kind)) => Some(kind.title().to_string()),
             _ => None,
         };
-        match (&label, &self.layer) {
+        match (&label, &finding.layer) {
             (Some(label), Some(name)) if name != label => write!(f, " in {label} ({})", Clean(name))?,
             (Some(label), _) => write!(f, " in {label}")?,
             (None, Some(name)) => write!(f, " in {}", Clean(name))?,
             (None, None) => {}
         }
-        if let Some(field) = &self.field {
+        if let Some(field) = &finding.field {
             write!(f, ", {}", Clean(field))?;
         }
-        write!(f, ": {}", Clean(&self.message))?;
+        write!(f, ": {}", Clean(&finding.message.text(lang)))?;
         const SHOWN: usize = 5;
-        let place = self.rule.is_about_place();
-        for (i, feature) in self.features.iter().take(SHOWN).enumerate() {
+        let place = finding.rule.is_about_place();
+        let (object, at) = match lang {
+            Lang::De => ("Objekt", "bei"),
+            Lang::En => ("object", "at"),
+        };
+        for (i, feature) in finding.features.iter().take(SHOWN).enumerate() {
             f.write_str(if i == 0 { " – " } else { ", " })?;
-            write!(f, "{feature}")?;
+            write!(f, "{object} {}", feature.index + 1)?;
+            if let Some(id) = &feature.id {
+                write!(f, " (id {})", Clean(id))?;
+            }
             if let (true, Some(position)) = (place, feature.position) {
-                write!(f, " bei {}", Place(position))?;
+                write!(f, " {at} {}", Place(position))?;
             }
         }
-        if self.features.len() > SHOWN {
-            write!(f, " und {} weitere", self.features.len() - SHOWN)?;
+        let rest = finding.features.len().saturating_sub(SHOWN);
+        if rest > 0 {
+            match lang {
+                Lang::De => write!(f, " und {rest} weitere")?,
+                Lang::En => write!(f, " and {rest} more")?,
+            }
         }
         Ok(())
     }
+}
+
+fn capitalised(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// What [`check`] found.
@@ -324,23 +362,63 @@ impl Report {
     }
 }
 
-impl fmt::Display for Report {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Report {
+    /// The first line of the text report: edition, phase, how many errors and warnings.
+    pub fn summary(&self, lang: Lang) -> String {
         let errors = self.errors().count();
         let warnings = self.findings.len() - errors;
-        let hints = if warnings == 1 { "Hinweis" } else { "Hinweise" };
-        writeln!(f, "GIS-NB {}, {}: {errors} Fehler, {warnings} {hints}", self.edition, self.phase)?;
-        for finding in &self.findings {
-            writeln!(f, "{finding}")?;
+        let mut phase = String::new();
+        Arg::Phase(self.phase).write(&mut phase, lang);
+        match lang {
+            Lang::De => {
+                let hints = if warnings == 1 { "Hinweis" } else { "Hinweise" };
+                format!("GIS-NB {}, {phase}: {errors} Fehler, {warnings} {hints}", self.edition)
+            }
+            Lang::En => {
+                let plural =
+                    |n: usize, word: &str| if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") };
+                format!(
+                    "GIS-NB {}, {phase}: {}, {}",
+                    self.edition,
+                    plural(errors, "error"),
+                    plural(warnings, "warning")
+                )
+            }
+        }
+    }
+
+    /// The text report in a language: the summary, then a line per finding.
+    pub fn display(&self, lang: Lang) -> impl fmt::Display + '_ {
+        Text { report: self, lang }
+    }
+}
+
+struct Text<'a> {
+    report: &'a Report,
+    lang: Lang,
+}
+
+impl fmt::Display for Text<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "{}", self.report.summary(self.lang))?;
+        for finding in &self.report.findings {
+            writeln!(f, "{}", finding.display(self.lang))?;
         }
         Ok(())
     }
 }
 
-/// What findings that are merged share: rule, layer kind and file, field and message.
+/// German.
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.display(Lang::De).fmt(f)
+    }
+}
+
+/// What findings that are merged share: rule, layer kind and file, field and message (as German text).
 type MergeKey = (Rule, Option<LayerKind>, Option<String>, Option<String>, String);
 
-/// Merges findings that differ only in their features.
+/// Merges findings that differ only in their features, unless a finding is one cause of its own.
 struct Findings {
     list: Vec<Finding>,
     index: HashMap<MergeKey, usize>,
@@ -357,7 +435,7 @@ impl Findings {
             finding.kind,
             finding.layer.clone(),
             finding.field.clone(),
-            finding.message.clone(),
+            finding.message.text(Lang::De),
         );
         match self.index.get(&key) {
             Some(&i) => self.list[i].features.extend(finding.features),
@@ -366,6 +444,11 @@ impl Findings {
                 self.list.push(finding);
             }
         }
+    }
+
+    /// A finding whose objects belong together, such as one site or one cycle: never merged with another.
+    fn push_group(&mut self, finding: Finding) {
+        self.list.push(finding);
     }
 
     fn into_report(self, edition: Edition, phase: Phase) -> Report {
@@ -393,29 +476,18 @@ impl<'a> At<'a> {
         At { layer, kind, edition }
     }
 
-    fn finding(
-        &self,
-        rule: Rule,
-        field: Option<&str>,
-        feature: Option<usize>,
-        message: impl Into<String>,
-    ) -> Finding {
+    fn finding(&self, field: Option<&str>, feature: Option<usize>, message: Message) -> Finding {
         let features = feature.map(|i| self.feature_ref(i, None)).into_iter().collect();
-        self.with(rule, field, features, message)
+        self.with(field, features, message)
     }
 
     /// A finding about one feature at a given position, such as a line end.
-    fn finding_at(&self, rule: Rule, feature: usize, position: Coord, message: impl Into<String>) -> Finding {
-        self.with(rule, None, vec![self.feature_ref(feature, Some(position))], message)
+    fn finding_at(&self, feature: usize, position: Coord, message: Message) -> Finding {
+        self.with(None, vec![self.feature_ref(feature, Some(position))], message)
     }
 
-    fn with(
-        &self,
-        rule: Rule,
-        field: Option<&str>,
-        features: Vec<FeatureRef>,
-        message: impl Into<String>,
-    ) -> Finding {
+    fn with(&self, field: Option<&str>, features: Vec<FeatureRef>, message: Message) -> Finding {
+        let rule = message.key().rule();
         Finding {
             rule,
             severity: rule.severity(self.edition),
@@ -424,7 +496,7 @@ impl<'a> At<'a> {
             layer: Some(self.layer.name.clone()),
             field: field.map(str::to_string),
             features,
-            message: message.into(),
+            message,
         }
     }
 
@@ -474,20 +546,14 @@ pub(crate) fn id_key(value: &Value) -> Option<String> {
 pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
     let mut out = Findings::new();
     if !edition.has_plan(phase) {
-        let message = match phase {
-            Phase::MarketSurvey => {
-                "in Phase 1 werden die Daten über die Onlineplattform des Projektträgers erfasst (2.3.1), ein \
-                 Netzplan ist nicht einzureichen"
-            }
-            _ => {
-                "in Phase 3 ersetzt die digitale Bauüberwachung (dBÜ) die Fortschreibung des Netzplans (2.3.3); \
-                 ihre Daten gehen über die TKU-Schnittstelle"
-            }
+        let key = match phase {
+            Phase::MarketSurvey => Key::NoPlanInPhaseMarketSurvey,
+            _ => Key::NoPlanInPhaseConstruction,
         };
-        out.push(Finding::new(Rule::NoPlanInPhase, message).warning());
+        out.push(Finding::new(Message::new(key)).warning());
         return out.into_report(edition, phase);
     }
-    if let Some(finding) = extra_files(plan, edition) {
+    for finding in extra_files(plan, edition) {
         out.push(finding);
     }
     for note in &plan.notes {
@@ -501,12 +567,9 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
     }
     if plan.size > edition.max_size() {
         out.push(Finding::new(
-            Rule::TooLarge,
-            format!(
-                "Einreichung mit {} MByte, erlaubt sind {} MByte",
-                plan.size.div_ceil(1 << 20),
-                edition.max_size() >> 20
-            ),
+            Message::new(Key::TooLarge)
+                .int("size", plan.size.div_ceil(1 << 20))
+                .int("limit", edition.max_size() >> 20),
         ));
     }
 
@@ -520,11 +583,9 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
         if plan.layers.iter().any(|l| network(l.kind(other))) {
             out.push(
                 Finding::new(
-                    Rule::OtherEdition,
-                    format!(
-                        "die Layer passen zur Version {other} der GIS-Nebenbestimmungen, geprüft wurde nach Version \
-                         {edition}"
-                    ),
+                    Message::new(Key::OtherEdition)
+                        .text_value("other", other.to_string())
+                        .text_value("edition", edition.to_string()),
                 )
                 .warning(),
             );
@@ -537,21 +598,19 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
     let mut layers: BTreeMap<LayerKind, &Layer> = BTreeMap::new();
     for (layer, kind) in plan.layers.iter().zip(kinds) {
         let Some(kind) = kind else {
-            let mut finding = Finding::new(
-                Rule::UnknownLayer,
-                format!("keinem Layer der GIS-Nebenbestimmungen {edition} zuzuordnen"),
-            )
-            .warning();
+            let mut finding =
+                Finding::new(Message::new(Key::UnknownLayer).text_value("edition", edition.to_string()))
+                    .warning();
             finding.layer = Some(layer.name.clone());
             out.push(finding);
             continue;
         };
         let at = At::new(layer, kind, edition);
         if edition == Edition::V6_0 && layer.format == Format::Shapefile {
-            out.push(at.finding(Rule::WrongFormat, None, None, "Shapefile, erlaubt ist nur GeoJSON (2.2)"));
+            out.push(at.finding(None, None, Message::new(Key::WrongFormat)));
         }
         if layers.contains_key(&kind) {
-            out.push(at.finding(Rule::DuplicateLayer, None, None, "Layer mehrfach vorhanden"));
+            out.push(at.finding(None, None, Message::new(Key::DuplicateLayer)));
             continue;
         }
         layers.insert(kind, layer);
@@ -563,39 +622,30 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
     out.into_report(edition, phase)
 }
 
-/// The most extra files a finding names; the rest are counted.
-const EXTRA_FILES_NAMED: usize = 20;
-
-/// One finding for the files of the archives that belong to no layer: an error in 5.1 (1.2), a warning in 6.0, which
-/// says nothing about other files.
-fn extra_files(plan: &Plan, edition: Edition) -> Option<Finding> {
-    let total = plan.extra_files.len() + usize::from(plan.macos_files > 0);
-    if total == 0 {
-        return None;
-    }
-    let mut list = plan.extra_files.iter().take(EXTRA_FILES_NAMED).cloned().collect::<Vec<_>>().join(", ");
-    let rest = plan.extra_files.len().saturating_sub(EXTRA_FILES_NAMED);
-    if rest > 0 {
-        list.push_str(&format!(" und {rest} weitere"));
+/// The files of the archives that belong to no layer, and macOS metadata, a cause of its own: an error in 5.1 (1.2),
+/// a warning in 6.0, which says nothing about other files.
+fn extra_files(plan: &Plan, edition: Edition) -> Vec<Finding> {
+    let (names, macos) = match edition {
+        Edition::V5_1 => (Key::ExtraFile, Key::ExtraFileMacos),
+        Edition::V6_0 => (Key::ExtraFileUnchecked, Key::ExtraFileMacosUnchecked),
+    };
+    let mut out = Vec::new();
+    if !plan.extra_files.is_empty() {
+        out.push(Finding::new(Message::new(names).with("files", Arg::Names(plan.extra_files.clone()))));
     }
     if plan.macos_files > 0 {
-        let macos = "Metadaten von macOS (__MACOSX, ._*, .DS_Store), die beim Packen auf dem Mac entstehen";
-        list = if list.is_empty() { macos.to_string() } else { format!("{list}; {macos}") };
+        out.push(Finding::new(Message::new(macos).int("count", plan.macos_files)));
     }
-    let message = match edition {
-        Edition::V5_1 => format!("im Archiv dürfen sich keine weiteren Dateien befinden (1.2): {list}"),
-        Edition::V6_0 => format!("weitere Dateien im Archiv, nicht geprüft: {list}"),
-    };
-    let mut finding = Finding::new(Rule::ExtraFile, message);
-    finding.severity = Rule::ExtraFile.severity(edition);
-    Some(finding)
+    for finding in &mut out {
+        finding.severity = Rule::ExtraFile.severity(edition);
+    }
+    out
 }
 
 fn missing_layers(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, phase: Phase, out: &mut Findings) {
     for &kind in edition.kinds() {
         if kind.required_in(edition, phase) && !layers.contains_key(&kind) {
-            let mut finding =
-                Finding::new(Rule::LayerMissing, format!("fehlt; für die {phase} einzureichen"));
+            let mut finding = Finding::new(Message::new(Key::LayerMissing).with("phase", Arg::Phase(phase)));
             finding.kind = Some(kind);
             finding.section = kind.section(edition);
             out.push(finding);
@@ -609,12 +659,7 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
         let wrong = match (edition, &layer.crs) {
             (Edition::V5_1, Crs::Etrs89) | (Edition::V6_0, Crs::Wgs84 | Crs::Unstated) => None,
             (Edition::V5_1, Crs::Unstated) => {
-                out.push(at.finding(
-                    Rule::CrsNotStated,
-                    None,
-                    None,
-                    "kein Koordinatenreferenzsystem angegeben",
-                ));
+                out.push(at.finding(None, None, Message::new(Key::CrsNotStated)));
                 None
             }
             (_, Crs::Etrs89) => Some("ETRS89 (EPSG:4258)".to_string()),
@@ -627,10 +672,9 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
                 Edition::V6_0 => "WGS84 (EPSG:4326)",
             };
             out.push(at.finding(
-                Rule::WrongCrs,
                 None,
                 None,
-                format!("Koordinatenreferenzsystem {name}, verlangt ist {required}"),
+                Message::new(Key::WrongCrs).text_value("crs", name).text_value("required", required),
             ));
         }
     }
@@ -650,10 +694,9 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
             && !layer.has(field.name)
         {
             out.push(at.finding(
-                Rule::FieldMissing,
                 Some(field.name),
                 None,
-                format!("Pflichtfeld für die {phase}"),
+                Message::new(Key::FieldMissing).with("phase", Arg::Phase(phase)),
             ));
         }
     }
@@ -668,9 +711,9 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
         })
         .collect();
     let id_column = kind.id_field(edition).and_then(|f| at.column(f));
-    let empty = match edition {
-        Edition::V5_1 => "Pflichtfeld leer: nur in Ausnahmefällen zulässig",
-        Edition::V6_0 => "Pflichtfeld leer: null nur in Ausnahmefällen zulässig (2.2)",
+    let (empty, empty_if) = match edition {
+        Edition::V5_1 => (Key::FieldEmpty, Key::FieldEmptyIf),
+        Edition::V6_0 => (Key::FieldEmptyNull, Key::FieldEmptyIfNull),
     };
 
     let mut ids: HashMap<String, (usize, bool)> = HashMap::new();
@@ -687,71 +730,67 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
                     continue;
                 }
                 let message = match field.need {
-                    Need::Always if field.required_in(phase) => Some(empty.to_string()),
-                    Need::If { field: other, values } if field.required_in(phase) && holds(values) => {
-                        Some(format!("bei {other} {} {empty}", feature.at(condition)))
-                    }
+                    Need::Always if field.required_in(phase) => Some(Message::new(empty)),
+                    Need::If { field: other, values } if field.required_in(phase) && holds(values) => Some(
+                        Message::new(empty_if)
+                            .text_value("other", other)
+                            .text_value("value", feature.at(condition).to_string()),
+                    ),
                     Need::Unless { values, .. } if field.required_in(phase) && !holds(values) => {
-                        Some(empty.to_string())
+                        Some(Message::new(empty))
                     }
                     Need::Explains { field: other, value } if field.required_in(phase) && holds(&[value]) => {
-                        out.push(at.finding(
-                            Rule::ExplanationMissing,
-                            Some(field.name),
-                            Some(i),
-                            format!("bei {other} {value} (Sonstige) ist anzugeben, worum es sich handelt"),
-                        ));
-                        None
+                        Some(
+                            Message::new(Key::ExplanationMissing)
+                                .text_value("other", other)
+                                .int("value", value),
+                        )
                     }
                     _ => None,
                 };
                 if let Some(message) = message {
-                    out.push(at.finding(Rule::FieldEmpty, Some(field.name), Some(i), message));
+                    out.push(at.finding(Some(field.name), Some(i), message));
                 }
                 continue;
             }
             match field.field_type {
                 FieldType::Integer => match integer(value) {
                     None => {
-                        out.push(at.finding(Rule::WrongType, Some(field.name), Some(i), "keine ganze Zahl"))
+                        out.push(at.finding(Some(field.name), Some(i), Message::new(Key::WrongTypeInteger)))
                     }
                     Some(v) if !field.allowed.is_empty() && !field.allowed.contains(&v) => {
                         out.push(at.finding(
-                            Rule::ValueNotAllowed,
                             Some(field.name),
                             Some(i),
-                            format!("Wert {v} nicht zulässig"),
+                            Message::new(Key::ValueNotAllowed).int("value", v),
                         ))
                     }
                     Some(_) => {}
                 },
                 FieldType::Float => {
                     if value.as_number().is_none() {
-                        out.push(at.finding(Rule::WrongType, Some(field.name), Some(i), "keine Zahl"));
+                        out.push(at.finding(Some(field.name), Some(i), Message::new(Key::WrongTypeNumber)));
                     }
                 }
                 FieldType::Text => {
                     if value.as_text().is_none() {
-                        out.push(at.finding(
-                            Rule::WrongType,
-                            Some(field.name),
-                            Some(i),
-                            "Text erwartet, Zahl gefunden (führende Nullen gehen verloren)",
-                        ));
+                        out.push(at.finding(Some(field.name), Some(i), Message::new(Key::WrongTypeText)));
                     }
                 }
             }
         }
         if let Some(key) = id_key(feature.at(id_column)) {
             let id_field = kind.id_field(edition);
-            let message = format!("{} {key} mehrfach vergeben", id_field.unwrap_or("id"));
+            let message = Message::new(Key::DuplicateId)
+                .text_value("field", id_field.unwrap_or("id"))
+                .text_value("id", &key);
             match ids.get_mut(&key) {
                 Some((first, seen)) => {
                     if !*seen {
-                        out.push(at.finding(Rule::DuplicateId, id_field, Some(*first), message.clone()));
+                        out.push(at.finding(id_field, Some(*first), message.clone()));
                         *seen = true;
                     }
-                    out.push(at.finding(Rule::DuplicateId, id_field, Some(i), message));
+                    out.push(at.finding(id_field, Some(i), message));
                 }
                 None => {
                     ids.insert(key, (i, false));
@@ -763,64 +802,48 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
 
 fn check_geometry(at: &At<'_>, i: usize, feature: &Feature, out: &mut Findings) {
     let Some(geometry) = &feature.geometry else {
-        out.push(at.finding(Rule::NoGeometry, None, Some(i), "Objekt ohne Geometrie"));
+        out.push(at.finding(None, Some(i), Message::new(Key::NoGeometry)));
         return;
     };
     match (at.kind.shape(), geometry) {
         (Shape::Point, Geometry::Points(points)) if points.len() == 1 => {}
         (Shape::Point, Geometry::Points(points)) if points.is_empty() => {
-            out.push(at.finding(Rule::InvalidGeometry, None, Some(i), "Punkt ohne Koordinaten"));
+            out.push(at.finding(None, Some(i), Message::new(Key::InvalidGeometryEmptyPoint)));
             return;
         }
         (Shape::Point, Geometry::Points(_)) => {
-            out.push(at.finding(Rule::WrongGeometry, None, Some(i), "mehrere Punkte in einem Objekt"));
+            out.push(at.finding(None, Some(i), Message::new(Key::WrongGeometryMultiPoint)));
         }
         (Shape::Point, _) => {
-            out.push(at.finding(
-                Rule::WrongGeometry,
-                None,
-                Some(i),
-                "Punkt-Layer, aber keine Punktgeometrie",
-            ));
+            out.push(at.finding(None, Some(i), Message::new(Key::WrongGeometryPoint)));
             return;
         }
         (_, Geometry::Lines(parts)) => {
             if parts.is_empty() || parts.iter().any(|part| !has_length(part)) {
-                out.push(at.finding(
-                    Rule::InvalidGeometry,
-                    None,
-                    Some(i),
-                    "Linie, die aus nur einem Punkt besteht",
-                ));
+                out.push(at.finding(None, Some(i), Message::new(Key::InvalidGeometryOnePoint)));
             }
         }
         (_, _) => {
-            out.push(at.finding(
-                Rule::WrongGeometry,
-                None,
-                Some(i),
-                "Linien-Layer, aber keine Liniengeometrie",
-            ));
+            out.push(at.finding(None, Some(i), Message::new(Key::WrongGeometryLine)));
             return;
         }
     }
-    let system = match at.edition {
-        Edition::V5_1 => "ETRS89 (1.2)",
-        Edition::V6_0 => "WGS84 (2.2)",
+    let (system, section) = match at.edition {
+        Edition::V5_1 => ("ETRS89", "1.2"),
+        Edition::V6_0 => ("WGS84", "2.2"),
     };
     if geometry.coords().any(|c| !c.x.is_finite() || !c.y.is_finite()) {
-        out.push(at.finding(Rule::InvalidGeometry, None, Some(i), "Koordinate ist keine endliche Zahl"));
+        out.push(at.finding(None, Some(i), Message::new(Key::InvalidGeometryNotFinite)));
     } else if let Some(&c) = geometry.coords().find(|c| c.x.abs() > 180.0 || c.y.abs() > 90.0) {
         // Metres where degrees belong: the coordinate system the edition requires is not used.
         out.push(at.finding_at(
-            Rule::OutsideGermany,
             i,
             c,
-            format!("keine Längen- und Breitengrade (eher Meter): verlangt sind Grad in {system}"),
+            Message::new(Key::OutsideGermanyMetres).text_value("crs", system).text_value("section", section),
         ));
     } else if let Some(&c) = geometry.coords().find(|c| !geo::in_germany(**c)) {
         // Degrees, but not in Germany: a mistake or a handover across the border, which the text does not forbid.
-        out.push(at.finding_at(Rule::OutsideGermany, i, c, "Koordinaten außerhalb Deutschlands").warning());
+        out.push(at.finding_at(i, c, Message::new(Key::OutsideGermany)).warning());
     }
 }
 

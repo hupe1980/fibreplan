@@ -1,6 +1,7 @@
 //! The table of a Shapefile (.dbf, dBASE III).
 
 use crate::Error;
+use crate::check::Key;
 use crate::plan::Value;
 use crate::read::Encoding;
 
@@ -17,7 +18,7 @@ struct Column {
 }
 
 fn short() -> Error {
-    Error::Format("DBF-Datei zu kurz".into())
+    Error::new(Key::DbfTooShort)
 }
 
 pub(crate) fn read(b: &[u8], encoding: Encoding) -> Result<Table, Error> {
@@ -39,7 +40,7 @@ pub(crate) fn read(b: &[u8], encoding: Encoding) -> Result<Table, Error> {
         at += 32;
     }
     if columns.iter().map(|c| c.len).sum::<usize>() + 1 != record_len {
-        return Err(Error::Format("DBF-Datei: Satzlänge passt nicht zu den Feldern".into()));
+        return Err(Error::new(Key::DbfRecordLength));
     }
 
     let mut records = Vec::with_capacity(count.min(b.len() / record_len.max(1)));

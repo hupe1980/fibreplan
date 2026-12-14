@@ -23,7 +23,8 @@ test plans again.
 
 1. **The GIS-Nebenbestimmungen decide.** A rule cites the text or the table; a field required in a phase is the one
    marked there. Rules that reviewers apply beyond the text are warnings, never errors.
-2. **Their words.** Messages use the terms of the GIS-Nebenbestimmungen, in German. A report never says "accepted".
+2. **Their words.** Messages use the terms of the GIS-Nebenbestimmungen. German is authoritative; English, from the
+   same key and values, keeps the names (layers, fields, codes, *HÜP/ApL*, phases). A report never says "accepted".
 3. **Never commit real plans.** They show networks and addresses. Test plans are invented by the script.
 4. **No I/O, no C.** The library takes bytes and builds for `wasm32-unknown-unknown`.
 5. **Damaged input is a finding or an error, never a panic.**

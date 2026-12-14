@@ -11,8 +11,8 @@ fuzz_target!(|data: &[u8]| {
             for phase in Phase::ALL {
                 let report = check(&plan, edition, phase);
                 let _ = report.to_string();
-                let _ = report.to_json();
-                let _ = report.to_geojson();
+                let _ = report.to_json(fibreplan::Lang::En);
+                let _ = report.to_geojson(fibreplan::Lang::De);
             }
         }
     }

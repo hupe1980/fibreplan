@@ -18,7 +18,7 @@ docs_title = "Documentation"
 faq_title = "Questions"
 closing = "Find the findings before the review does"
 cta = [
-  { label = "Check a plan in the browser", page = "@/checker.md" },
+  { label = "Check a plan in the browser", page = "@/checker-en.md" },
   { label = "Get started", page = "@/docs/getting-started.md" },
   { label = "GitHub", url = "https://github.com/hupe1980/fibreplan" },
 ]
@@ -65,7 +65,7 @@ text = "The checker runs as WebAssembly in your browser. The module cannot reach
 
 [[extra.features]]
 title = "Findings you can forward"
-text = "German, in the terms of the text (Pflichtfeld, Hilfstabelle, Leerrohr), with layer, field, object ids and the position of each loose end. A report never says a plan is accepted."
+text = "In German, the wording of the text, or in English with its names kept (Trassenbau, lae_kabel, HÜP/ApL). Each finding names layer, field, objects and place, and carries a stable key with typed values for your own tools. A report never says a plan is accepted."
 
 [[extra.features]]
 title = "Hostile files stay harmless"
@@ -105,7 +105,11 @@ a = "Edition 5.1 (1.2) allows only SHP, SHX, DBF and PRJ in the archive: no furt
 
 [[extra.faq]]
 q = "Can I see the findings on a map?"
-a = "Yes. Save Befunde als GeoJSON in the checker, or run fibreplan with --format geojson, and open the file in QGIS over your plan. Each finding is a point at its place, such as a line end that touches nothing; trench, duct and cable ending at one place share it."
+a = "Yes. Save Findings as GeoJSON in the checker, or run fibreplan with --format geojson, and open the file in QGIS over your plan. Each finding is a point at its place, such as a line end that touches nothing; trench, duct and cable ending at one place share it."
+
+[[extra.faq]]
+q = "Can I get the findings in English?"
+a = "Yes. Use the English checker page, or run fibreplan with --lang en. Names stay as the GIS-Nebenbestimmungen write them: layer titles such as Trassenbau, field names such as lae_kabel, codes and phase names. The German text is authoritative. In JSON each finding also has a stable key and typed values, so other tools can show it in any language."
 
 [[extra.faq]]
 q = "Does a clean report mean the plan will be accepted?"

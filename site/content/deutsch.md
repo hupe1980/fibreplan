@@ -69,7 +69,7 @@ text = "Geprüft wird mit WebAssembly in Ihrem Browser. Das Modul kann nichts se
 
 [[extra.features]]
 title = "Befunde zum Weitergeben"
-text = "Auf Deutsch, in den Begriffen der GIS-NB (Pflichtfeld, Hilfstabelle, Leerrohr), mit Layer, Feld, Objekt-IDs und der Lage jedes offenen Linienendes. Ein Bericht sagt nie, dass ein Netzplan angenommen ist."
+text = "Auf Deutsch, in den Begriffen der GIS-NB (Pflichtfeld, Hilfstabelle, Leerrohr), oder auf Englisch, mit Layer, Feld, Objekt-IDs und der Lage jedes offenen Linienendes. Ein Bericht sagt nie, dass ein Netzplan angenommen ist."
 
 [[extra.features]]
 title = "Robust gegen kaputte Dateien"

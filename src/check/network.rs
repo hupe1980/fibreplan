@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{At, Findings, Rule, integer};
+use super::{Arg, At, Findings, Key, Message, integer};
 use crate::geo::{self, Grid, Segments};
 use crate::plan::{Coord, Feature, Geometry, Layer};
 use crate::spec::{Edition, LayerKind};
@@ -56,19 +56,32 @@ pub(super) fn check(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out:
                 && (11..=14).contains(&art)
                 && housings.near(c, SAME_PLACE).next().is_none()
             {
-                out.push(at.finding(
-                    Rule::HousingMissing,
-                    Some("art"),
-                    Some(i),
-                    "Netzverteiler ohne Gehäuse (art 30) am selben Standort",
-                ));
+                out.push(at.finding(Some("art"), Some(i), Message::new(Key::HousingMissing).int("art", 30)));
             }
-            if art == 16 && connection_points.near(c, SAME_PLACE).any(|&j| j != i) {
-                out.push(at.finding(
-                    Rule::SeveralConnectionPoints,
+        }
+        // One finding per site: the HÜP/ApL within the same place of the first one not yet named. Sites start more
+        // than SAME_PLACE apart, so each point is looked at a bounded number of times, however many stand together.
+        let mut seen = vec![false; layer.features.len()];
+        for (i, f) in layer.features.iter().enumerate() {
+            if seen[i] || integer(f.at(art)) != Some(16) {
+                continue;
+            }
+            let Some(c) = point(f) else { continue };
+            let mut site = vec![i];
+            seen[i] = true;
+            for &j in connection_points.near(c, SAME_PLACE) {
+                if !seen[j] {
+                    seen[j] = true;
+                    site.push(j);
+                }
+            }
+            if site.len() > 1 {
+                site.sort_unstable();
+                let features = site.into_iter().map(|j| at.feature_ref(j, None)).collect();
+                out.push_group(at.with(
                     Some("art"),
-                    Some(i),
-                    "mehrere HÜP/ApL (art 16) am selben Standort",
+                    features,
+                    Message::new(Key::SeveralConnectionPoints).int("art", 16),
                 ));
             }
         }
@@ -102,10 +115,9 @@ fn lengths(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out: &mut Fin
                 && reserve > all
             {
                 out.push(at.finding(
-                    Rule::ReserveTooLarge,
                     Some("f_a_reserv"),
                     Some(i),
-                    format!("Reserve {reserve} größer als anzahl_f_a {all}"),
+                    Message::new(Key::ReserveTooLargeFibres).int("reserve", reserve).int("all", all),
                 ));
             }
         }
@@ -124,10 +136,9 @@ fn lengths(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out: &mut Fin
                 let all = per.saturating_mul(bundles);
                 if reserve > all {
                     out.push(at.finding(
-                        Rule::ReserveTooLarge,
                         Some("lr_reserv"),
                         Some(i),
-                        format!("Reserve {reserve} größer als lr_anzahl mal anzahl ({all})"),
+                        Message::new(Key::ReserveTooLargeDucts).int("reserve", reserve).int("all", all),
                     ));
                 }
             }
@@ -161,11 +172,12 @@ fn too_short(
         return;
     }
     let message = if times > 1 {
-        format!("{given} m, die Linie mit {drawn:.1} m mal anzahl {times} ergibt {expected:.1} m")
+        Message::new(Key::LengthTooShortTimes).int("times", times).with("expected", Arg::Metres(expected))
     } else {
-        format!("{given} m, kürzer als die Linie mit {drawn:.1} m")
+        Message::new(Key::LengthTooShort)
     };
-    let finding = at.finding(Rule::LengthTooShort, Some(field), Some(i), message);
+    let message = message.with("given", Arg::Number(given)).with("drawn", Arg::Metres(drawn));
+    let finding = at.finding(Some(field), Some(i), message);
     out.push(if field == "lae_kabel" && at.edition == Edition::V5_1 { finding } else { finding.warning() });
 }
 
@@ -188,12 +200,7 @@ fn loose_ends(at: &At<'_>, sites: &Grid<()>, out: &mut Findings) {
             let at_site = sites.near(end, SAME_PLACE).next().is_some();
             let at_line = vertices.near(end, SAME_PLACE).any(|&j| j != i);
             if !at_site && !at_line {
-                out.push(at.finding_at(
-                    Rule::LooseEnd,
-                    i,
-                    end,
-                    "Linienende ohne Punkt aus Bauten und Netztechnik und ohne Anschluss an eine andere Linie",
-                ));
+                out.push(at.finding_at(i, end, Message::new(Key::LooseEnd)));
             }
         }
     }
@@ -318,13 +325,9 @@ fn along_routes(layers: &BTreeMap<LayerKind, &Layer>, budget: Budget, out: &mut 
     if !fits {
         for (kind, layer) in checked {
             out.push(At::new(layer, kind, Edition::V5_1).finding(
-                Rule::CheckSkipped,
                 None,
                 None,
-                format!(
-                    "Lage zu Trassen und Leerrohren nicht geprüft: mehr als {} Linienstücke",
-                    budget.pieces
-                ),
+                Message::new(Key::CheckSkippedPieces).int("pieces", budget.pieces),
             ));
         }
         return;
@@ -360,39 +363,16 @@ fn along_routes(layers: &BTreeMap<LayerKind, &Layer>, budget: Budget, out: &mut 
                 }),
             };
             let Some((total, [route, second])) = measured else {
-                out.push(at.finding(
-                    Rule::CheckSkipped,
-                    None,
-                    None,
-                    "Lage zu Trassen und Leerrohren nicht zu Ende geprüft: Netz zu groß für diese Prüfung",
-                ));
+                out.push(at.finding(None, None, Message::new(Key::CheckSkippedWork)));
                 return;
             };
             if let Some(p) = is_off(total, route) {
-                let message = if kind == Connections {
-                    "verläuft nicht entlang eines Leerrohrs oder Trassenabschnitts (deutlicher Versatz)"
-                } else {
-                    "verläuft nicht entlang eines Trassenabschnitts (deutlicher Versatz)"
-                };
-                out.push(at.finding_at(Rule::NotAlongRoute, i, p, message));
+                let key = if kind == Connections { Key::NotAlongRoute } else { Key::NotAlongRouteDuct };
+                out.push(at.finding_at(i, p, Message::new(key)));
             }
             if let Some(p) = is_off(total, second) {
-                out.push(if kind == Connections {
-                    at.finding_at(
-                        Rule::NoDuct,
-                        i,
-                        p,
-                        "neue Verbindung (zustand 1) ohne Leerrohr; bei oberirdischer Verlegung in v_a_sonst angeben",
-                    )
-                } else {
-                    at.finding_at(
-                        Rule::TrenchOverExistingDuct,
-                        i,
-                        p,
-                        "Trassenbau entlang eines vor Ausbau vorhandenen Leerrohrs (zustand 1, 3 oder 4) ohne neues \
-                         Leerrohr",
-                    )
-                });
+                let key = if kind == Connections { Key::NoDuct } else { Key::TrenchOverExistingDuct };
+                out.push(at.finding_at(i, p, Message::new(key)));
             }
         }
     }
@@ -403,6 +383,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::Rule;
     use crate::plan::{Crs, Format, Value};
 
     fn layer(name: &str, field: &str, lines: &[[(f64, f64); 2]]) -> Layer {
@@ -427,7 +408,7 @@ mod tests {
         let layers = BTreeMap::from([(Trenches, &trenches), (Ducts, &ducts)]);
         let mut out = Findings::new();
         along_routes(&layers, budget, &mut out);
-        out.list.iter().map(|f| (f.rule, f.message.clone())).collect()
+        out.list.iter().map(|f| (f.rule, f.message.to_string())).collect()
     }
 
     #[test]

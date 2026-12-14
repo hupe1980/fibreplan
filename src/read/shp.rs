@@ -1,6 +1,7 @@
 //! The geometry file of a Shapefile (.shp).
 
 use crate::Error;
+use crate::check::{Key, Message};
 use crate::plan::{Coord, Geometry};
 
 struct Cursor<'a> {
@@ -26,18 +27,18 @@ impl Cursor<'_> {
 }
 
 fn short() -> Error {
-    Error::Format("SHP-Datei zu kurz".into())
+    Error::new(Key::ShpTooShort)
 }
 
 fn count(n: i32) -> Result<usize, Error> {
-    usize::try_from(n).map_err(|_| Error::Format("SHP-Datei: negative Anzahl".into()))
+    usize::try_from(n).map_err(|_| Error::new(Key::ShpNegativeCount))
 }
 
 /// One entry per record, in order; `None` for a null shape.
 pub(crate) fn read(b: &[u8]) -> Result<Vec<Option<Geometry>>, Error> {
     let c = Cursor { b };
     if c.i32_be(0)? != 9994 {
-        return Err(Error::Format("keine SHP-Datei".into()));
+        return Err(Error::new(Key::NotShp));
     }
     let mut out = Vec::new();
     let mut at = 100;
@@ -79,7 +80,7 @@ fn shape(c: &Cursor<'_>) -> Result<Option<Geometry>, Error> {
                 .windows(2)
                 .map(|w| {
                     if w[0] > w[1] || w[1] > points {
-                        return Err(Error::Format("SHP-Datei: Teile in falscher Reihenfolge".into()));
+                        return Err(Error::new(Key::ShpPartOrder));
                     }
                     (w[0]..w[1]).map(|i| c.coord(first + 16 * i)).collect()
                 })
@@ -87,7 +88,7 @@ fn shape(c: &Cursor<'_>) -> Result<Option<Geometry>, Error> {
             if matches!(kind, 3 | 13 | 23) { Geometry::Lines(rings) } else { Geometry::Polygons(rings) }
         }
         other => {
-            return Err(Error::Format(format!("SHP-Datei: Geometrietyp {other} wird nicht unterstützt")));
+            return Err(Error::from(Message::new(Key::ShpShapeType).int("type", other)));
         }
     }))
 }

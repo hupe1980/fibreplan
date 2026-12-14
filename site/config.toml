@@ -27,7 +27,7 @@ title_long = "fibreplan: check broadband network plans against the GIS-Nebenbest
 msrv = "1.88"
 # The crate version and the date the documentation was last reviewed against the GIS-Nebenbestimmungen: both appear
 # in the structured data. Update them with each release.
-version = "0.4.0"
+version = "0.5.0"
 reviewed = "2026-12-12"
 repository = "https://github.com/hupe1980/fibreplan"
 crate_name = "fibreplan"

@@ -2,7 +2,7 @@
 //!
 //! A plain C ABI with no imports: the module asks nothing of the page and cannot reach the network, so the plan
 //! never leaves the browser. The page writes each file into memory from [`alloc`], adds it with [`add`], and reads the
-//! report JSON that [`check`] returns.
+//! report JSON that [`check`] returns, in German or English.
 //!
 //! | Export | Meaning |
 //! |---|---|
@@ -10,19 +10,19 @@
 //! | `dealloc(ptr, len)` | frees a buffer from `alloc` or a result of `check` |
 //! | `reset()` | starts a new plan |
 //! | `add(name, name_len, data, data_len) -> u32` | 0 added, 1 not a ZIP or GeoJSON (named in the next result) |
-//! | `check(edition, phase) -> u64` | `ptr << 32 \| len` of the report JSON; edition 51 or 60, phase 1–4 |
-//! | `geojson() -> u64` | `ptr << 32 \| len` of the findings of the last `check` as GeoJSON |
+//! | `check(edition, phase, lang) -> u64` | `ptr << 32 \| len` of the report JSON; edition 51 or 60, phase 1–4, lang 0 German or 1 English |
+//! | `geojson() -> u64` | `ptr << 32 \| len` of the findings of the last `check` as GeoJSON, in its language |
 
 #![allow(unsafe_code)]
 
 use std::sync::Mutex;
 
-use fibreplan::{Edition, Phase, Plan, Report};
+use fibreplan::{Edition, Error, Lang, Phase, Plan, Report};
 
 struct State {
     plan: Plan,
-    unreadable: Vec<String>,
-    last: Option<Report>,
+    unreadable: Vec<Error>,
+    last: Option<(Report, Lang)>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn add(name: *const u8, name_len: usize, data: *const u8, 
     with_state(|s| match s.plan.add(&name, data) {
         Ok(()) => 0,
         Err(e) => {
-            s.unreadable.push(e.to_string());
+            s.unreadable.push(e);
             1
         }
     })
@@ -86,8 +86,8 @@ pub unsafe extern "C" fn add(name: *const u8, name_len: usize, data: *const u8, 
 
 /// Checks the plan and returns the report JSON as `ptr << 32 | len`; free it with [`dealloc`].
 #[unsafe(no_mangle)]
-pub extern "C" fn check(edition: u32, phase: u32) -> u64 {
-    give(report(edition, phase))
+pub extern "C" fn check(edition: u32, phase: u32, lang: u32) -> u64 {
+    give(report(edition, phase, lang))
 }
 
 /// The findings of the last [`check`] as GeoJSON, `ptr << 32 | len`; free it with [`dealloc`].
@@ -98,7 +98,7 @@ pub extern "C" fn geojson() -> u64 {
 
 /// The findings of the last check as GeoJSON; an empty collection before one.
 pub fn findings() -> String {
-    with_state(|s| s.last.as_ref().map(Report::to_geojson))
+    with_state(|s| s.last.as_ref().map(|(report, lang)| report.to_geojson(*lang)))
         .unwrap_or_else(|| r#"{"type":"FeatureCollection","features":[]}"#.to_string())
 }
 
@@ -110,7 +110,7 @@ fn give(text: String) -> u64 {
 }
 
 /// The report JSON, or `{"error": …}` for arguments out of range or files that could not be read.
-pub fn report(edition: u32, phase: u32) -> String {
+pub fn report(edition: u32, phase: u32, lang: u32) -> String {
     let edition = match edition {
         51 => Edition::V5_1,
         60 => Edition::V6_0,
@@ -119,13 +119,19 @@ pub fn report(edition: u32, phase: u32) -> String {
     let Some(phase) = u8::try_from(phase).ok().and_then(Phase::from_number) else {
         return error("phase must be 1 to 4");
     };
+    let lang = match lang {
+        0 => Lang::De,
+        1 => Lang::En,
+        _ => return error("lang must be 0 (de) or 1 (en)"),
+    };
     with_state(|s| {
         if !s.unreadable.is_empty() {
-            return error(&s.unreadable.join("; "));
+            let texts: Vec<String> = s.unreadable.iter().map(|e| e.text(lang)).collect();
+            return error(&texts.join("; "));
         }
         let report = fibreplan::check(&s.plan, edition, phase);
-        let json = report.to_json();
-        s.last = Some(report);
+        let json = report.to_json(lang);
+        s.last = Some((report, lang));
         json
     })
 }
@@ -157,9 +163,11 @@ mod tests {
 
     #[test]
     fn arguments_out_of_range() {
-        assert_eq!(report(52, 4), r#"{"error":"edition must be 51 or 60"}"#);
-        assert_eq!(report(60, 9), r#"{"error":"phase must be 1 to 4"}"#);
-        assert!(report(60, 3).contains("NoPlanInPhase"));
+        assert_eq!(report(52, 4, 0), r#"{"error":"edition must be 51 or 60"}"#);
+        assert_eq!(report(60, 9, 0), r#"{"error":"phase must be 1 to 4"}"#);
+        assert_eq!(report(60, 4, 7), r#"{"error":"lang must be 0 (de) or 1 (en)"}"#);
+        assert!(report(60, 3, 1).contains(r#""key":"NoPlanInPhase.construction""#));
+        assert!(report(60, 3, 1).contains("digital construction supervision"));
         assert_eq!(findings(), r#"{"type":"FeatureCollection","features":[]}"#);
         assert_eq!(escape("a\"\n"), r#""a\"\u000a""#);
     }

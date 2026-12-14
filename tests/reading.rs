@@ -3,7 +3,7 @@
 mod common;
 
 use common::{PRJ, dbf, shp, shp_line_claiming, zip};
-use fibreplan::{Edition, Layer, LayerKind, Phase, Plan, Rule, Severity, Value, check};
+use fibreplan::{Arg, Edition, Key, Lang, Layer, LayerKind, Phase, Plan, Rule, Severity, Value, check};
 
 fn street(cpg: Option<&[u8]>, raw: &[u8]) -> Value {
     let table = dbf(&[("stra_name", 40)], &[&[raw]], 1);
@@ -28,7 +28,7 @@ fn a_code_page_file_is_used_and_reported() {
     let report = check(&plan, Edition::V5_1, Phase::Planning);
     let extra = report.findings.iter().find(|f| f.rule == Rule::ExtraFile).unwrap();
     assert_eq!(
-        extra.message,
+        extra.message.to_string(),
         "im Archiv dürfen sich keine weiteren Dateien befinden (1.2): 3.2.2.1 Trassenbau.cpg"
     );
 }
@@ -38,15 +38,18 @@ fn an_archive_packed_on_a_mac() {
     let plan = Plan::from_zip(include_bytes!("data/macos.zip")).unwrap();
     assert_eq!(plan.layers.len(), 7);
     let report = check(&plan, Edition::V5_1, Phase::FinalReport);
-    // One finding for seven code pages and the macOS copies; no copy is read as a layer.
-    assert_eq!(report.findings.len(), 1, "{report}");
-    let extra = &report.findings[0];
-    assert_eq!((extra.rule, extra.severity), (Rule::ExtraFile, Severity::Error));
-    assert_eq!(extra.message.matches(".cpg").count(), 7);
+    // Two causes, two findings: seven code pages, and the macOS copies; no copy is read as a layer.
+    assert_eq!(report.findings.len(), 2, "{report}");
+    let keys: Vec<_> = report.findings.iter().map(|f| (f.message.key(), f.severity)).collect();
+    assert_eq!(keys, [(Key::ExtraFile, Severity::Error), (Key::ExtraFileMacos, Severity::Error)]);
+    assert_eq!(report.findings[0].message.to_string().matches(".cpg").count(), 7);
+    let Some(Arg::Names(files)) = report.findings[0].message.get("files") else { panic!("files") };
+    assert_eq!(files.len(), 7);
     assert!(
-        extra.message.ends_with(
-            "Metadaten von macOS (__MACOSX, ._*, .DS_Store), die beim Packen auf dem Mac entstehen"
-        )
+        report.findings[1]
+            .message
+            .text(Lang::En)
+            .ends_with("macOS metadata (__MACOSX, ._*, .DS_Store), made when packing on a Mac")
     );
 }
 
@@ -60,7 +63,7 @@ fn extra_files_in_6_0_are_a_warning() {
     assert_eq!(report.findings.len(), 1, "{report}");
     let extra = &report.findings[0];
     assert_eq!((extra.rule, extra.severity), (Rule::ExtraFile, Severity::Warning));
-    assert_eq!(extra.message, "weitere Dateien im Archiv, nicht geprüft: README.txt");
+    assert_eq!(extra.message.to_string(), "weitere Dateien im Archiv, nicht geprüft: README.txt");
 }
 
 #[test]
@@ -79,8 +82,8 @@ fn many_extra_files_are_counted_not_listed() {
     let plan = Plan::from_zip(&zip(&entries)).unwrap();
     let report = check(&plan, Edition::V5_1, Phase::FinalReport);
     let extra = report.findings.iter().find(|f| f.rule == Rule::ExtraFile).unwrap();
-    assert_eq!(extra.message.matches("notiz-").count(), 20);
-    assert!(extra.message.ends_with("notiz-19.txt und 980 weitere"), "{}", extra.message);
+    assert_eq!(extra.message.to_string().matches("notiz-").count(), 20);
+    assert!(extra.message.to_string().ends_with("notiz-19.txt und 980 weitere"), "{}", extra.message);
 }
 
 #[test]
@@ -131,7 +134,7 @@ fn a_postcode_as_number_loses_its_zero() {
     let report = check(&plan, Edition::V5_1, Phase::Planning);
     let finding = &report.findings[0];
     assert_eq!((finding.rule, finding.field.as_deref()), (Rule::WrongType, Some("plz")), "{report}");
-    assert!(finding.message.starts_with("Text erwartet"));
+    assert!(finding.message.to_string().starts_with("Text erwartet"));
 }
 
 #[test]

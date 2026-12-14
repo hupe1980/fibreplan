@@ -186,3 +186,23 @@ fn edition_6_0_allows_cables_in_trenches() {
         "{report}"
     );
 }
+
+#[test]
+fn one_finding_per_site() {
+    let mut plan = plan(include_bytes!("data/plan.zip"));
+    let facilities = layer(&mut plan, Edition::V5_1, LayerKind::Facilities);
+    let sites: Vec<usize> = (0..facilities.features.len())
+        .filter(|&i| facilities.features[i].get("art") == &Value::Integer(16))
+        .collect();
+    assert!(sites.len() >= 2);
+    for (n, &i) in sites.iter().enumerate() {
+        let mut second = facilities.features[i].clone();
+        second.set("id", Value::Integer(90 + n as i64));
+        facilities.features.push(second);
+    }
+    let got = warnings(&plan, Edition::V5_1);
+    let several: Vec<_> = got.iter().filter(|w| w.0 == Rule::SeveralConnectionPoints).collect();
+    // Two sites of two HÜP/ApL each: two findings, each naming its own two.
+    assert_eq!(several.len(), 2, "{got:?}");
+    assert!(several.iter().all(|w| w.2.len() == 2));
+}

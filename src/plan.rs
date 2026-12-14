@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::check::{Finding, Rule};
+use crate::check::{Arg, Finding, Key, Message};
 use crate::read::{self, Encoding};
 use crate::spec::{Edition, LayerKind};
 use crate::{Error, read::zip};
@@ -292,14 +292,10 @@ impl Plan {
     pub fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         let lower = name.to_ascii_lowercase();
         if SHAPEFILE_PARTS.iter().any(|ext| lower.ends_with(&format!(".{ext}"))) {
-            return Err(Error::Format(format!(
-                "{}: Teil eines Shapefiles; alle Teildateien gehören zusammen in ein ZIP-Archiv (5.1 1.2)",
-                file_name(name)
-            )));
+            return Err(Error::new(Key::ShapefilePart).in_file(file_name(name)));
         }
         if bytes.starts_with(b"PK") || lower.ends_with(".zip") {
-            self.add_zip(bytes, UNPACKED_BUDGET)
-                .map_err(|e| Error::Format(format!("{}: {e}", file_name(name))))
+            self.add_zip(bytes, UNPACKED_BUDGET).map_err(|e| e.in_file(file_name(name)))
         } else {
             self.add_geojson(name, bytes)
         }
@@ -307,8 +303,7 @@ impl Plan {
 
     /// Reads a GeoJSON file and adds it as a layer.
     pub fn add_geojson(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-        let layer = Layer::from_geojson(name, bytes)
-            .map_err(|e| Error::Format(format!("{}: {e}", file_name(name))))?;
+        let layer = Layer::from_geojson(name, bytes).map_err(|e| e.in_file(file_name(name)))?;
         self.size = self.size.saturating_add(bytes.len());
         self.layers.push(layer);
         Ok(())
@@ -360,7 +355,7 @@ impl Plan {
             let Some(data) = self.unpack(bytes, json, &mut budget) else { continue };
             match read::geojson::read(stem, &data) {
                 Ok(layer) => self.layers.push(layer),
-                Err(e) => self.note(Finding::new(Rule::Unreadable, format!("{}: {e}", json.name))),
+                Err(e) => self.unreadable(&json.name.clone(), e),
             }
         }
         for ((folder, stem), parts) in groups {
@@ -375,8 +370,11 @@ impl Plan {
             let missing: Vec<&str> =
                 ["shp", "shx", "dbf", "prj"].into_iter().filter(|ext| !parts.contains_key(*ext)).collect();
             if !missing.is_empty() {
-                let missing = missing.iter().map(|e| e.to_uppercase()).collect::<Vec<_>>().join(", ");
-                self.note(Finding::new(Rule::PartMissing, format!("{folder}{stem}: es fehlt {missing}")));
+                let parts = missing.iter().map(|e| e.to_uppercase()).collect();
+                let mut finding =
+                    Finding::new(Message::new(Key::PartMissing).with("parts", Arg::Names(parts)));
+                finding.layer = Some(format!("{folder}{stem}"));
+                self.note(finding);
             }
             let (Some(shp), Some(dbf)) = (parts.get("shp"), parts.get("dbf")) else { continue };
             let Some(shp) = self.unpack(bytes, shp, &mut budget) else { continue };
@@ -384,7 +382,7 @@ impl Plan {
             let prj = parts.get("prj").and_then(|p| self.unpack(bytes, p, &mut budget));
             match read::shapefile(stem, &shp, &dbf, prj.as_deref(), encoding) {
                 Ok(layer) => self.layers.push(layer),
-                Err(e) => self.note(Finding::new(Rule::Unreadable, format!("{folder}{stem}: {e}"))),
+                Err(e) => self.unreadable(&format!("{folder}{stem}"), e),
             }
         }
         Ok(())
@@ -395,7 +393,7 @@ impl Plan {
         match entry.unpack(archive, budget) {
             Ok(data) => Some(data),
             Err(e) => {
-                self.note(Finding::new(Rule::Unreadable, format!("{}: {e}", entry.name)));
+                self.unreadable(&entry.name, e);
                 None
             }
         }
@@ -403,6 +401,13 @@ impl Plan {
 
     fn note(&mut self, finding: Finding) {
         self.notes.push(finding);
+    }
+
+    /// A file of an archive that cannot be read: a finding about that file.
+    fn unreadable(&mut self, file: &str, error: Error) {
+        let mut finding = Finding::new(error.message);
+        finding.layer = Some(error.file.unwrap_or_else(|| file.to_string()));
+        self.note(finding);
     }
 }
 

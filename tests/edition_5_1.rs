@@ -87,8 +87,8 @@ fn an_archive_as_gis_programs_export_it() {
     let report = run(&plan, Phase::Planning);
     let rules: Vec<_> = report.findings.iter().map(|f| f.rule).collect();
     assert_eq!(rules, [Rule::ExtraFile, Rule::PartMissing, Rule::CrsNotStated], "{report}");
-    assert!(report.findings[0].message.contains("Trassenbau.cpg"));
-    assert!(report.findings[1].message.ends_with("es fehlt PRJ"));
+    assert!(report.findings[0].message.to_string().contains("Trassenbau.cpg"));
+    assert!(report.findings[1].message.to_string().ends_with("es fehlt PRJ"));
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn end_users_hang_on_network_equipment() {
     assert_eq!(report.findings.len(), 2, "{report}");
     assert_eq!(report.findings[0].rule, Rule::UnknownReference);
     assert_eq!(report.findings[1].rule, Rule::UnexpectedReference);
-    assert!(report.findings[1].message.contains("art 30"));
+    assert!(report.findings[1].message.to_string().contains("art 30"));
 }
 
 #[test]
@@ -184,6 +184,15 @@ fn feeding_must_not_go_in_circles() {
     assert!(report.findings.iter().all(|f| f.severity == fibreplan::Severity::Warning));
     set(&mut plan, LayerKind::Facilities, 3, "id_tech", Value::Integer(0));
     assert_eq!(rules(&plan, Phase::FinalReport), [(Rule::UnknownReference, vec![3])]);
+
+    // Two cycles: two findings, each naming its own rows.
+    set(&mut plan, LayerKind::Facilities, 3, "id_tech", Value::Integer(5));
+    let own = layer(&mut plan, LayerKind::Facilities).features[0].get("id").clone();
+    set(&mut plan, LayerKind::Facilities, 0, "id_tech", own);
+    assert_eq!(
+        rules(&plan, Phase::FinalReport),
+        [(Rule::ReferenceCycle, vec![0]), (Rule::ReferenceCycle, vec![3, 4])]
+    );
 }
 
 #[test]
@@ -205,7 +214,7 @@ fn lengths_and_reserves() {
         ],
         "{report}"
     );
-    assert!(report.findings[0].message.starts_with("100 m, kürzer als die Linie mit 140."));
+    assert!(report.findings[0].message.to_string().starts_with("100 m, kürzer als die Linie mit 140."));
     // A radio link needs no length.
     set(&mut plan, LayerKind::Connections, 0, "verb_art", Value::Integer(4));
     assert_ne!(run(&plan, Phase::FinalReport).findings[0].field.as_deref(), Some("lae_kabel"));
@@ -262,7 +271,7 @@ fn geometry() {
     let report = run(&plan, Phase::FinalReport);
     let abroad = report.findings.iter().find(|f| f.rule == Rule::OutsideGermany).unwrap();
     assert_eq!(
-        (abroad.severity, abroad.message.as_str()),
+        (abroad.severity, abroad.message.to_string().as_str()),
         (fibreplan::Severity::Warning, "Koordinaten außerhalb Deutschlands")
     );
 }

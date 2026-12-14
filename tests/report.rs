@@ -48,7 +48,7 @@ fn control_characters_are_escaped() {
 #[test]
 fn json() {
     let report = check(&broken(), Edition::V6_0, Phase::FinalReport);
-    let json: serde_json::Value = serde_json::from_str(&report.to_json()).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&report.to_json(fibreplan::Lang::De)).unwrap();
     assert_eq!(json["edition"], "6.0");
     assert_eq!(json["phase"], 4);
     assert_eq!((json["errors"].as_u64(), json["warnings"].as_u64()), (Some(2), Some(2)));
@@ -68,7 +68,7 @@ fn json() {
     assert!(value_not_allowed["message"].as_str().unwrap().starts_with("Wert 4"));
 
     let no_plan = check(&plan(), Edition::V6_0, Phase::InterimReport);
-    let json: serde_json::Value = serde_json::from_str(&no_plan.to_json()).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&no_plan.to_json(fibreplan::Lang::De)).unwrap();
     assert_eq!(json["findings"][0]["layer"], serde_json::Value::Null);
     assert_eq!(json["findings"][0]["rule"], "NoPlanInPhase");
 }
@@ -78,7 +78,7 @@ fn never_says_accepted() {
     for (plan, edition) in [(plan(), Edition::V6_0), (broken(), Edition::V6_0)] {
         for phase in Phase::ALL {
             let report = check(&plan, edition, phase);
-            for text in [report.to_string(), report.to_json()] {
+            for text in [report.to_string(), report.to_json(fibreplan::Lang::De)] {
                 let lower = text.to_lowercase();
                 for word in ["akzeptiert", "angenommen", "genehmigt", "bestanden", "accepted", "valid"] {
                     assert!(!lower.contains(word), "{word} in {text}");
@@ -120,9 +120,9 @@ fn a_line_loose_at_both_ends_is_named_twice() {
 #[test]
 fn positions_in_json_and_geojson() {
     let report = loose_end();
-    let json: serde_json::Value = serde_json::from_str(&report.to_json()).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&report.to_json(fibreplan::Lang::De)).unwrap();
     assert_eq!(json["findings"][0]["features"][0]["position"], serde_json::json!([9.504, 51.001]));
-    let points: serde_json::Value = serde_json::from_str(&report.to_geojson()).unwrap();
+    let points: serde_json::Value = serde_json::from_str(&report.to_geojson(fibreplan::Lang::De)).unwrap();
     assert_eq!(points["type"], "FeatureCollection");
     let first = &points["features"][0];
     assert_eq!(first["geometry"], serde_json::json!({"type": "Point", "coordinates": [9.504, 51.001]}));
@@ -145,8 +145,8 @@ fn geojson_leaves_out_what_has_no_place_in_germany() {
     links.features[0].set("bn_id_auf", Value::text("BN-99"));
     let report = check(&plan, Edition::V6_0, Phase::FinalReport);
     assert!(report.findings.len() >= 2, "{report}");
-    let points: serde_json::Value = serde_json::from_str(&report.to_geojson()).unwrap();
-    assert_eq!(points["features"].as_array().unwrap().len(), 0, "{}", report.to_geojson());
+    let points: serde_json::Value = serde_json::from_str(&report.to_geojson(fibreplan::Lang::De)).unwrap();
+    assert_eq!(points["features"].as_array().unwrap().len(), 0, "{}", report.to_geojson(fibreplan::Lang::De));
 }
 
 #[test]

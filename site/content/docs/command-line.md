@@ -1,6 +1,6 @@
 +++
 title = "Command line"
-description = "fibreplan on the command line: options, exit status, JSON, findings as GeoJSON for QGIS, and a check in CI."
+description = "fibreplan on the command line: options, reports in German or English, exit status, JSON with message keys, findings as GeoJSON for QGIS, and a check in CI."
 weight = 40
 
 [extra]
@@ -18,7 +18,7 @@ It needs Rust 1.88 or newer and builds without C.
 ## Usage
 
 ```text
-fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] <plan>...
+fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] [--lang <L>] <plan>...
 ```
 
 | Option | Meaning |
@@ -27,6 +27,7 @@ fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] 
 | `-p`, `--phase` | 1 Markterkundung, 2 Planung, 3 Zwischennachweis, 4 Verwendungsnachweis. Required |
 | `-b`, `--before` | the previous submission: every id that is gone becomes a warning. Repeat it for a plan of several files |
 | `-f`, `--format` | `text` (default), `json` (the report), `geojson` (the findings as points for a GIS) |
+| `-l`, `--lang` | `de` (default) or `en`: the language of the report. Names stay German: layers, fields, codes, phases |
 | `-h`, `--help` | the help |
 | `-V`, `--version` | the version and the editions it knows |
 
@@ -37,6 +38,13 @@ come in a ZIP, as 5.1 1.2 requires; a loose `.shp` is refused with that hint.
 fibreplan -e 5.1 -p 3 zwischennachweis-2026.zip
 fibreplan -e 6.0 -p 2 netzplan/*.geojson
 fibreplan -e 6.0 -p 4 --before planung.zip verwendungsnachweis.zip
+fibreplan -e 5.1 -p 2 --lang en netzplan.zip
+```
+
+```text
+$ fibreplan -e 5.1 -p 2 --lang en netzplan.zip
+GIS-NB 5.1, phase 2 (Planung): 0 errors, 1 warning
+Warning in 3.2.2.1 Trassenbau: line end without a point of Bauten und Netztechnik and without a link to another line – object 4 (id 4) at 9.504000, 51.001000
 ```
 
 ## Exit status
@@ -52,13 +60,15 @@ A usage error names what is wrong and the usage line:
 ```text
 $ fibreplan -p 4 netzplan.zip
 fibreplan: --edition is required: 5.1 or 6.0 (the funding decision names it)
-Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] <plan>...
+Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] [--lang <L>] <plan>...
 Try 'fibreplan --help' for more.
 ```
 
 ## JSON
 
-`--format json` writes one object: English keys, German messages. Errors come before warnings. A finding names its
+`--format json` writes one object in the language of `--lang`. Errors come before warnings. Each finding has a stable
+`key` and the typed `values` that fill its `message`, so a program needs no text of its own: see
+[message keys](@/docs/rules.md#message-keys). A finding names its
 layer by its kind, its section and title in the edition, and its file name without extension; each object by its
 position in the layer (`index`, from 0), its id, and where the finding is (`position`, longitude and latitude as in
 the file; `null` for tables).
@@ -67,12 +77,17 @@ the file; `null` for tables).
 {
   "edition": "6.0",
   "phase": 4,
+  "lang": "en",
   "errors": 2,
   "warnings": 1,
+  "summary": "GIS-NB 6.0, phase 4 (Verwendungsnachweis): 2 errors, 1 warning",
   "findings": [
     {
       "severity": "error",
       "rule": "ExplanationMissing",
+      "key": "ExplanationMissing",
+      "values": { "other": "verb_art", "value": 99 },
+      "message": "with verb_art 99 (Sonstige), state what it is",
       "layer": {
         "kind": "Connections",
         "section": "4.11",
@@ -80,7 +95,6 @@ the file; `null` for tables).
         "file": "4.11 Verbindungen"
       },
       "field": "v_a_sonst",
-      "message": "bei verb_art 99 (Sonstige) ist anzugeben, worum es sich handelt",
       "features": [{ "index": 1, "id": "V-2", "position": [9.502, 51.0] }]
     }
   ]
@@ -88,7 +102,7 @@ the file; `null` for tables).
 ```
 
 `rule` is one of the names on [Rules](@/docs/rules.md); `layer` and `field` are `null` when a finding concerns the
-whole plan. The same object comes from `Report::to_json` in Rust and from *Bericht als JSON* in the checker.
+whole plan. The same object comes from `Report::to_json` in Rust and from *Report as JSON* in the checker.
 
 ## Findings in a GIS
 
@@ -99,10 +113,10 @@ a site, the start of a line). Open it in QGIS over the plan and style it by `sev
 fibreplan -e 5.1 -p 4 -f geojson netzplan.zip > befunde.geojson
 ```
 
-Each point carries `severity`, `rule`, `section`, `layer`, `file`, `field`, `message`, `object` (counted from 1, as in
-the text) and `id`. Findings without a place, such as a missing layer, are left out. When trench, duct and cable end at
-the same loose point, their three findings share one position. The checker offers the same file as *Befunde als
-GeoJSON*; `Report::to_geojson` in Rust.
+Each point carries `severity`, `rule`, `key`, `section`, `layer`, `file`, `field`, `message`, `object` (counted from 1,
+as in the text) and `id`. Findings without a place, such as a missing layer, are left out. When trench, duct and cable end at
+the same loose point, their three findings share one position. The checker offers the same file; `Report::to_geojson` in
+Rust.
 
 ## In CI
 

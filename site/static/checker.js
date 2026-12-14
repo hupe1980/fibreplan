@@ -8,6 +8,16 @@ const form = document.getElementById("checker");
 const drop = document.getElementById("drop");
 const input = form.elements.files;
 const result = document.getElementById("result");
+// The page's language decides the report's: 0 German, 1 English. Findings come rendered from the module; only the
+// words around them are here.
+const english = document.documentElement.lang === "en";
+const WORDS = english
+  ? { error: "Error", warning: "Warning", object: "object", at: "at", more: (n) => ` and ${n} more`,
+      unreadable: "Not readable", choose: "Choose an edition, a phase and at least one file.",
+      failed: "Check failed", checking: "Checking …" }
+  : { error: "Fehler", warning: "Hinweis", object: "Objekt", at: "bei", more: (n) => ` und ${n} weitere`,
+      unreadable: "Nicht lesbar", choose: "Bitte Version, Phase und mindestens eine Datei wählen.",
+      failed: "Prüfung nicht möglich", checking: "Prüfe …" };
 let loading = null;
 let files = [];
 
@@ -44,7 +54,7 @@ async function check(edition, phase) {
     m.dealloc(namePtr, name.length);
     m.dealloc(dataPtr, data.length);
   }
-  const json = take(m, m.check(edition, phase));
+  const json = take(m, m.check(edition, phase, english ? 1 : 0));
   return { json, geojson: take(m, m.geojson()) };
 }
 
@@ -64,7 +74,6 @@ function element(tag, text, className) {
   return node;
 }
 
-const PHASES = ["Markterkundung", "Planung", "Zwischennachweis", "Verwendungsnachweis"];
 // Findings about a place show where each object is; the same rules as `Rule::is_about_place`.
 const PLACES = new Set([
   "LooseEnd", "SeveralConnectionPoints", "HousingMissing", "NotAlongRoute", "NoDuct", "TrenchOverExistingDuct", "OutsideGermany",
@@ -92,17 +101,14 @@ function render(json, geojson) {
   download.hidden = Boolean(report.error);
   points.hidden = Boolean(report.error) || !geojson || JSON.parse(geojson).features.length === 0;
   if (report.error) {
-    summary.textContent = "Nicht lesbar";
+    summary.textContent = WORDS.unreadable;
     list.append(element("li", report.error, "error"));
     return;
   }
-  const hints = report.warnings === 1 ? "Hinweis" : "Hinweise";
-  summary.textContent =
-    `GIS-NB ${report.edition}, Phase ${report.phase} (${PHASES[report.phase - 1]}): ` +
-    `${report.errors} Fehler, ${report.warnings} ${hints}`;
+  summary.textContent = report.summary;
   for (const f of report.findings) {
     const item = element("li", undefined, f.severity);
-    item.append(element("strong", f.severity === "error" ? "Fehler" : "Hinweis"));
+    item.append(element("strong", f.severity === "error" ? WORDS.error : WORDS.warning));
     if (f.layer) {
       const where = [f.layer.section, f.layer.title].filter(Boolean).join(" ");
       const file = f.layer.file && f.layer.file !== where ? ` (${f.layer.file})` : "";
@@ -111,11 +117,11 @@ function render(json, geojson) {
     if (f.field) item.append(element("code", f.field));
     item.append(element("p", f.message));
     if (f.features.length) {
-      const where = (r) => (PLACES.has(f.rule) && r.position ? ` bei ${place(r.position)}` : "");
+      const where = (r) => (PLACES.has(f.rule) && r.position ? ` ${WORDS.at} ${place(r.position)}` : "");
       const shown = f.features
         .slice(0, 20)
-        .map((r) => `Objekt ${r.index + 1}${r.id ? ` (id ${r.id})` : ""}${where(r)}`);
-      const more = f.features.length > 20 ? ` und ${f.features.length - 20} weitere` : "";
+        .map((r) => `${WORDS.object} ${r.index + 1}${r.id ? ` (id ${r.id})` : ""}${where(r)}`);
+      const more = f.features.length > 20 ? WORDS.more(f.features.length - 20) : "";
       item.append(element("p", shown.join(", ") + more, "objects"));
     }
     list.append(item);
@@ -152,19 +158,20 @@ form.addEventListener("submit", async (e) => {
   const edition = Number(form.elements.edition.value);
   const phase = Number(form.elements.phase.value);
   if (!edition || !phase || !files.length) {
-    render(JSON.stringify({ error: "Bitte Version, Phase und mindestens eine Datei wählen." }));
+    render(JSON.stringify({ error: WORDS.choose }));
     return;
   }
   const button = form.querySelector("button");
+  const label = button.textContent;
   button.disabled = true;
-  button.textContent = "Prüfe …";
+  button.textContent = WORDS.checking;
   try {
     const { json, geojson } = await check(edition, phase);
     render(json, geojson);
   } catch (error) {
-    render(JSON.stringify({ error: `Prüfung nicht möglich: ${error.message}` }));
+    render(JSON.stringify({ error: `${WORDS.failed}: ${error.message}` }));
   } finally {
     button.disabled = false;
-    button.textContent = "Prüfen";
+    button.textContent = label;
   }
 });

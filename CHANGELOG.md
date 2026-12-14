@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0 (2026-12-14)
+
+A hard cut: findings are keys with typed values, in German or English.
+
+- **Message keys.** `Finding::message` is a `Message`: a stable `Key` (`LengthTooShort.times`,
+  `SeveralConnectionPoints`, `Unreadable.zipEncrypted`) and named, typed values. `message.text(Lang::En)` renders
+  English, `Display` German as before. JSON adds `lang`, `summary` and per finding `key`, `values`, `message`; GeoJSON
+  points add `key`. `to_json` and `to_geojson` take a `Lang`. All 89 keys: [Rules](site/content/docs/rules.md).
+- **English everywhere.** `fibreplan --lang en`; the module's `check(edition, phase, lang)`; an English checker page at
+  `/en/checker/`. Names stay German.
+- **Reader errors are keyed** too: `Error` is `{ file, message }` instead of `Error::Format(String)`. In an
+  `Unreadable` or `PartMissing` finding the file moves from the text into `layer` ("Fehler in 3.2.2.1 Trassenbau: es
+  fehlt PRJ").
+- **One cause, one finding.** `SeveralConnectionPoints` per site and `ReferenceCycle` per cycle, no longer one per
+  layer; macOS metadata is its own `ExtraFile.macos` finding.
+- `Message` and `Severity` render in a language; `Report::summary`, `Report::display`, `Finding::display`.
+
 ## 0.4.0 (2026-12-12)
 
 All five anomalies of the authority's 5.1 checklist are now checked.

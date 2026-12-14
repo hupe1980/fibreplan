@@ -11,8 +11,8 @@ GIS-Nebenbestimmungen: the addresses of the project area, the buildings and netw
 trenches, ducts and connections between them. fibreplan reads such a plan and tells you what does not fit, in the terms
 of the GIS-Nebenbestimmungen, for **edition 5.1** (2023) and **edition 6.0** (30.11.2026).
 
-**[Check a plan in the browser](https://hupe1980.github.io/fibreplan/checker/)**: nothing is uploaded ·
-**[Documentation](https://hupe1980.github.io/fibreplan/docs/)**
+**[Check a plan in the browser](https://hupe1980.github.io/fibreplan/en/checker/)** ([Deutsch](https://hupe1980.github.io/fibreplan/checker/)):
+nothing is uploaded · **[Documentation](https://hupe1980.github.io/fibreplan/docs/)**
 
 ## Command line
 
@@ -28,8 +28,9 @@ Fehler in 4.12 Hilfstabelle Verbindung_Leerrohr, lr_id: lr_id LR-9: kein Leerroh
 Hinweis in 4.11 Verbindungen, lae_kabel: 100 m, kürzer als die Linie mit 140.4 m – Objekt 1 (id V-1)
 ```
 
-The edition is required: the funding decision names it. `--format json` writes the report as JSON, `--format geojson`
-the findings as points to open in QGIS over the plan, `--before` compares with the previous submission. The exit status
+The edition is required: the funding decision names it. `--lang en` writes the report in English, `--format json` as
+JSON with a stable key and typed values per finding, `--format geojson` the findings as points to open in QGIS over the
+plan; `--before` compares with the previous submission. The exit status
 is 0 without errors, 1 with errors, 2 for a usage error or an unreadable file, so a plan can be checked in CI.
 
 ## Library
@@ -39,13 +40,17 @@ cargo add fibreplan
 ```
 
 ```rust,no_run
-use fibreplan::{Edition, Phase, Plan, check};
+use fibreplan::{Edition, Lang, Phase, Plan, check};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let plan = Plan::from_zip(&std::fs::read("netzplan.zip")?)?;
     let report = check(&plan, Edition::V6_0, Phase::FinalReport);
     print!("{report}"); // German, errors first
-    let json = report.to_json(); // or report.to_geojson(): each finding at its place
+    for finding in &report.findings {
+        // A stable key and typed values; the text in German or English.
+        println!("{} {}", finding.message.key().name(), finding.message.text(Lang::En));
+    }
+    let json = report.to_json(Lang::En); // or report.to_geojson(Lang::De): each finding at its place
     Ok(())
 }
 ```
@@ -64,8 +69,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Lengths and reserves | `lae_kabel`, `lae_lr` × `anzahl`, `lr_reserv`, `f_a_reserv` | `lae_kabel`, `lae_mit`, reserves |
 | What reviewers ask | the five anomalies of the authority's checklist: loose ends, several HÜP/ApL at one site, lines off their route, new cables without a duct, trenches where a duct already lies; and a housing per distributor | loose ends, several HÜP/ApL at one site, cables and ducts in no duct or trench, a cable in a trench and a duct, addresses outside the project area |
 
-A **Fehler** breaks a rule of the GIS-Nebenbestimmungen; a **Hinweis** is what reviewers commonly ask about. Every rule
-and its basis: [Rules](https://hupe1980.github.io/fibreplan/docs/rules/). The report never says a plan is accepted;
+A **Fehler** (error) breaks a rule of the GIS-Nebenbestimmungen; a **Hinweis** (warning) is what reviewers commonly ask
+about. Every rule, its basis and its message keys: [Rules](https://hupe1980.github.io/fibreplan/docs/rules/). German
+is the wording of the text; English keeps its names (layers, fields, codes, phases). The report never says a plan is accepted;
 the Projektträger decides.
 
 ## What you can rely on

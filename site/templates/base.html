@@ -71,12 +71,16 @@
       <span>{{ config.extra.crate_name }}</span>
     </a>
     <nav aria-label="Main">
-      <a href="{{ get_url(path='@/checker.md') }}"{% if current_path and "/checker/" in current_path %} aria-current="true"{% endif %}>{% if page_lang == "de" %}Netzplan prüfen{% else %}Checker{% endif %}</a>
+      {%- if page_lang == "de" %}{% set_global checker = "@/checker.md" %}{% else %}{% set_global checker = "@/checker-en.md" %}{% endif %}
+      <a href="{{ get_url(path=checker) }}"{% if current_path and "/checker/" in current_path %} aria-current="true"{% endif %}>{% if page_lang == "de" %}Netzplan prüfen{% else %}Checker{% endif %}</a>
       <a href="{{ get_url(path='@/docs/_index.md') }}"{% if current_path and "/docs/" in current_path %} aria-current="true"{% endif %}>Docs</a>
       <a href="{{ config.extra.docs_rs }}">API</a>
       <a href="{{ config.extra.crates_io }}">crates.io</a>
       <a href="{{ config.extra.repository }}">GitHub</a>
-      {% if page_lang == "de" %}<a href="{{ get_url(path='@/_index.md') }}" hreflang="en" lang="en">English</a>{% else %}<a href="{{ get_url(path='@/deutsch.md') }}" hreflang="de" lang="de">Deutsch</a>{% endif %}
+      {#- The other language: this page's own translation where it has one, else the landing page. #}
+      {%- if page_lang == "de" %}{% set_global other = "@/_index.md" %}{% else %}{% set_global other = "@/deutsch.md" %}{% endif %}
+      {%- for a in alternates %}{% if a.lang != page_lang %}{% set_global other = a.path %}{% endif %}{% endfor %}
+      {% if page_lang == "de" %}<a href="{{ get_url(path=other) }}" hreflang="en" lang="en">English</a>{% else %}<a href="{{ get_url(path=other) }}" hreflang="de" lang="de">Deutsch</a>{% endif %}
     </nav>
   </div>
 </header>

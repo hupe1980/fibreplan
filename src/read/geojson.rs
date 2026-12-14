@@ -10,6 +10,7 @@ use std::sync::Arc;
 use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::Error;
+use crate::check::{Arg, Key as Text, Message, json_terms as terms};
 use crate::plan::{Coord, Crs, Feature, Format, Geometry, Layer, Value};
 
 pub(crate) fn read(name: &str, bytes: &[u8]) -> Result<Layer, Error> {
@@ -20,20 +21,15 @@ pub(crate) fn read(name: &str, bytes: &[u8]) -> Result<Layer, Error> {
     let parsed = Collection(&mut builder).deserialize(&mut de).and_then(|()| de.end());
     if let Err(e) = parsed {
         if line_by_line(bytes) {
-            return Err(Error::Format(
-                "GeoJSON zeilenweise (ein Objekt je Zeile): dabei gehen die Geometrietypen verloren, verlangt ist \
-                 eine FeatureCollection"
-                    .into(),
-            ));
+            return Err(Error::new(Text::GeoJsonLines));
         }
-        return Err(Error::Format(format!("kein gültiges GeoJSON: {}", german(&e))));
+        let at = |m: Message| Error::from(m.int("line", e.line()).int("column", e.column()));
+        return Err(at(builder.problem.take().unwrap_or_else(|| problem(&e))));
     }
     match builder.kind.as_deref() {
         Some("FeatureCollection") => {}
-        Some("Feature") => {
-            return Err(Error::Format("ein einzelnes Feature, verlangt ist eine FeatureCollection".into()));
-        }
-        _ => return Err(Error::Format("keine FeatureCollection".into())),
+        Some("Feature") => return Err(Error::new(Text::GeoJsonFeature)),
+        _ => return Err(Error::new(Text::GeoJsonNoCollection)),
     }
     let fields: Arc<[String]> = builder.fields.into();
     let features = builder
@@ -47,40 +43,33 @@ pub(crate) fn read(name: &str, bytes: &[u8]) -> Result<Layer, Error> {
     Ok(Layer::new(name, Format::GeoJson, builder.crs.unwrap_or(Crs::Unstated), fields, features))
 }
 
-/// A JSON error in German, with its position. Messages of the visitors here are German already; serde's own phrases
-/// for a wrong type are translated, its syntax messages replaced.
-fn german(e: &serde_json::Error) -> String {
+/// What a JSON error says, without its position. serde's type errors name what our visitors expect (their German
+/// `expecting` text, mapped back to a term) and what was found; its other messages are passed on as they are.
+fn problem(e: &serde_json::Error) -> Message {
     use serde_json::error::Category;
-    let at = format!("Zeile {}, Spalte {}", e.line(), e.column());
     match e.classify() {
-        Category::Eof => format!("Datei endet mitten im JSON ({at})"),
-        Category::Syntax | Category::Io => format!("kein JSON an dieser Stelle ({at})"),
+        Category::Eof => Message::new(Text::JsonEnd),
+        Category::Syntax | Category::Io => Message::new(Text::JsonSyntax),
         Category::Data => {
             let text = e.to_string();
             let message = text.rsplit_once(" at line ").map_or(text.as_str(), |(m, _)| m);
-            let message =
-                match message.strip_prefix("invalid type: ").and_then(|m| m.split_once(", expected ")) {
-                    Some((found, expected)) => format!("{expected} erwartet, gefunden: {}", found_de(found)),
-                    None => message.to_string(),
-                };
-            format!("{message} ({at})")
+            let typed = message
+                .strip_prefix("invalid type: ")
+                .and_then(|m| m.split_once(", expected "))
+                .and_then(|(found, expected)| {
+                    let expected = terms::EXPECTED.into_iter().find(|t| t.de == expected)?;
+                    let (kind, value) = found.split_once(' ').unwrap_or((found, ""));
+                    let (_, kind) = terms::FOUND.into_iter().find(|(name, _)| *name == kind)?;
+                    let m = if value.is_empty() {
+                        Message::new(Text::JsonType)
+                    } else {
+                        Message::new(Text::JsonTypeValue).text_value("value", value)
+                    };
+                    Some(m.with("expected", Arg::Term(expected)).with("found", Arg::Term(kind)))
+                });
+            typed.unwrap_or_else(|| Message::new(Text::Json).text_value("detail", message))
         }
     }
-}
-
-/// serde's name for what it found, in German.
-fn found_de(found: &str) -> String {
-    let (kind, rest) = found.split_once(' ').unwrap_or((found, ""));
-    let kind = match kind {
-        "string" => "Text",
-        "integer" | "floating" => "Zahl",
-        "boolean" => "Wahrheitswert",
-        "null" => "null",
-        "sequence" => "Liste",
-        "map" => "Objekt",
-        _ => return found.to_string(),
-    };
-    if rest.is_empty() { kind.to_string() } else { format!("{kind} {rest}") }
 }
 
 /// The coordinate system a `crs` name stands for.
@@ -118,6 +107,8 @@ struct Builder {
     fields: Vec<String>,
     index: HashMap<String, usize>,
     features: Vec<(Vec<Value>, Option<Geometry>)>,
+    /// What was wrong with a feature, kept here because serde's error can carry only text.
+    problem: Option<Message>,
 }
 
 impl Builder {
@@ -149,7 +140,7 @@ impl<'de> DeserializeSeed<'de> for Collection<'_> {
 impl<'de> Visitor<'de> for Collection<'_> {
     type Value = ();
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ein GeoJSON-Objekt")
+        f.write_str(terms::GEOJSON_OBJECT.de)
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         while let Some(key) = map.next_key::<String>()? {
@@ -181,7 +172,7 @@ impl<'de> DeserializeSeed<'de> for Features<'_> {
 impl<'de> Visitor<'de> for Features<'_> {
     type Value = ();
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("eine Liste von Features")
+        f.write_str(terms::FEATURES.de)
     }
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
         while seq.next_element_seed(OneFeature(self.0))?.is_some() {}
@@ -201,7 +192,7 @@ impl<'de> DeserializeSeed<'de> for OneFeature<'_> {
 impl<'de> Visitor<'de> for OneFeature<'_> {
     type Value = ();
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ein Feature")
+        f.write_str(terms::FEATURE.de)
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         let number = self.0.features.len() + 1;
@@ -215,7 +206,10 @@ impl<'de> Visitor<'de> for OneFeature<'_> {
                         .next_value::<Option<RawGeometry>>()?
                         .map(RawGeometry::build)
                         .transpose()
-                        .map_err(|e| de::Error::custom(format!("Objekt {number}: {e}")))?;
+                        .map_err(|m| {
+                        self.0.problem = Some(m.int("object", number));
+                        de::Error::custom("geometry")
+                    })?;
                 }
                 _ => {
                     map.next_value::<IgnoredAny>()?;
@@ -242,7 +236,7 @@ impl<'de> DeserializeSeed<'de> for Properties<'_> {
 impl<'de> Visitor<'de> for Properties<'_> {
     type Value = ();
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("properties als Objekt")
+        f.write_str(terms::PROPERTIES.de)
     }
     fn visit_none<E: de::Error>(self) -> Result<(), E> {
         Ok(())
@@ -278,7 +272,7 @@ impl<'de> DeserializeSeed<'de> for Key<'_> {
 impl<'de> Visitor<'de> for Key<'_> {
     type Value = usize;
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ein Feldname")
+        f.write_str(terms::FIELD_NAME.de)
     }
     fn visit_str<E: de::Error>(self, v: &str) -> Result<usize, E> {
         Ok(self.0.column(v))
@@ -299,7 +293,7 @@ struct PropertyVisitor;
 impl<'de> Visitor<'de> for PropertyVisitor {
     type Value = Property;
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ein Wert")
+        f.write_str(terms::VALUE.de)
     }
     fn visit_unit<E: de::Error>(self) -> Result<Property, E> {
         Ok(Property(Value::Null))
@@ -358,7 +352,7 @@ struct RawGeometryVisitor;
 impl<'de> Visitor<'de> for RawGeometryVisitor {
     type Value = RawGeometry;
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("eine Geometrie")
+        f.write_str(terms::GEOMETRY.de)
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<RawGeometry, A::Error> {
         let mut geometry = RawGeometry { kind: None, coordinates: None };
@@ -392,7 +386,7 @@ struct NestedVisitor;
 impl<'de> Visitor<'de> for NestedVisitor {
     type Value = Nested;
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Koordinaten")
+        f.write_str(terms::COORDINATES.de)
     }
     fn visit_i64<E: de::Error>(self, v: i64) -> Result<Nested, E> {
         Ok(Nested::Number(v as f64))
@@ -413,7 +407,7 @@ impl<'de> Visitor<'de> for NestedVisitor {
 }
 
 impl RawGeometry {
-    fn build(self) -> Result<Geometry, String> {
+    fn build(self) -> Result<Geometry, Message> {
         let c = self.coordinates.unwrap_or(Nested::List(Vec::new()));
         Ok(match self.kind.as_deref().unwrap_or("") {
             "Point" => Geometry::Points(vec![position(&c)?]),
@@ -430,27 +424,27 @@ impl RawGeometry {
                 }
                 Geometry::Polygons(rings)
             }
-            other => return Err(format!("Geometrietyp {other:?} wird nicht unterstützt")),
+            other => return Err(Message::new(Text::GeometryType).text_value("type", other)),
         })
     }
 }
 
-fn list(n: &Nested) -> Result<&[Nested], String> {
+fn list(n: &Nested) -> Result<&[Nested], Message> {
     match n {
         Nested::List(items) => Ok(items),
-        Nested::Number(_) => Err("coordinates ist keine Liste".into()),
+        Nested::Number(_) => Err(Message::new(Text::CoordinatesNotList)),
     }
 }
 
-fn position(n: &Nested) -> Result<Coord, String> {
+fn position(n: &Nested) -> Result<Coord, Message> {
     match list(n)? {
         [Nested::Number(x), Nested::Number(y), ..] => Ok(Coord { x: *x, y: *y }),
-        [_, _, ..] => Err("Koordinate ist keine Zahl".into()),
-        _ => Err("Position mit weniger als zwei Koordinaten".into()),
+        [_, _, ..] => Err(Message::new(Text::CoordinateNotNumber)),
+        _ => Err(Message::new(Text::PositionTooShort)),
     }
 }
 
-fn positions(n: &Nested) -> Result<Vec<Coord>, String> {
+fn positions(n: &Nested) -> Result<Vec<Coord>, Message> {
     list(n)?.iter().map(position).collect()
 }
 

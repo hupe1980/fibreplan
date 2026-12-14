@@ -7,14 +7,15 @@
 //! under.
 //!
 //! ```no_run
-//! use fibreplan::{Edition, Phase, Plan, check};
+//! use fibreplan::{Edition, Lang, Phase, Plan, check};
 //!
 //! let bytes = std::fs::read("netzplan.zip")?;
 //! let plan = Plan::from_zip(&bytes)?;
 //! let report = check(&plan, Edition::V6_0, Phase::FinalReport);
 //! print!("{report}"); // German, errors first
-//! let json = report.to_json(); // or any serde serialiser
-//! let points = report.to_geojson(); // the findings as points, to lay over the plan in a GIS
+//! print!("{}", report.display(Lang::En)); // English; layer and field names stay German
+//! let json = report.to_json(Lang::En); // each finding with key, values and message
+//! let points = report.to_geojson(Lang::De); // the findings as points, to lay over the plan in a GIS
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -22,11 +23,11 @@
 //! any shape is a finding or an [`Error`], never a panic, and memory stays in proportion to the upload: an archive
 //! unpacks to at most 1 GiB, GeoJSON is streamed.
 //!
-//! Findings use the terms of the GIS-Nebenbestimmungen, in German, as the people preparing a submission read them. An
-//! error ([`Severity::Error`]) cites a rule of the text; a warning ([`Severity::Warning`]) is something reviewers ask
-//! about. Each object a finding names carries its position ([`FeatureRef::position`]), so findings can be found in
-//! a GIS and findings of several layers at one place grouped. A report never says that a plan is accepted: that is
-//! for the authority to decide.
+//! A finding is a [`Rule`], a [`Severity`], where it applies, and a [`Message`]: a stable [`Key`] with typed values,
+//! rendered in German, the authoritative wording of the GIS-Nebenbestimmungen, or in English, which keeps their
+//! names. An error ([`Severity::Error`]) cites a rule of the text; a warning ([`Severity::Warning`]) is something
+//! reviewers ask about. Each object a finding names carries its position ([`FeatureRef::position`]). A report never
+//! says that a plan is accepted: that is for the authority to decide.
 
 #![forbid(unsafe_code)]
 
@@ -36,25 +37,51 @@ mod plan;
 mod read;
 mod spec;
 
-pub use check::{FeatureRef, Finding, Report, Rule, SAME_PLACE, Severity, check, compare};
+pub use check::{
+    Arg, FeatureRef, Finding, Key, Lang, Message, Report, Rule, SAME_PLACE, Severity, Term, check, compare,
+};
 pub use plan::{Coord, Crs, Feature, Format, Geometry, Layer, Plan, Value};
 pub use spec::{Edition, Field, FieldType, LayerKind, Need, Phase, Shape};
 
 use std::fmt;
 
 /// A file that cannot be read at all.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Error {
-    /// The bytes are not what the format says, with what was found.
-    Format(String),
+#[derive(Clone, Debug, PartialEq)]
+pub struct Error {
+    /// The file, as named when it was added.
+    pub file: Option<String>,
+    /// What is wrong: a key under `Unreadable.` with its values.
+    pub message: Message,
 }
 
+impl Error {
+    pub(crate) fn new(key: Key) -> Error {
+        Error { file: None, message: Message::new(key) }
+    }
+
+    pub(crate) fn from(message: Message) -> Error {
+        Error { file: None, message }
+    }
+
+    /// Names the file, unless a file is named already.
+    pub(crate) fn in_file(mut self, name: &str) -> Error {
+        self.file.get_or_insert_with(|| name.to_string());
+        self
+    }
+
+    /// The error in a language: `file: text`.
+    pub fn text(&self, lang: Lang) -> String {
+        match &self.file {
+            Some(file) => format!("{file}: {}", self.message.text(lang)),
+            None => self.message.text(lang),
+        }
+    }
+}
+
+/// German.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Format(message) => f.write_str(message),
-        }
+        f.write_str(&self.text(Lang::De))
     }
 }
 

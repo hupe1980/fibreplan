@@ -3,12 +3,12 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use fibreplan::{Edition, Phase, Plan, check, compare};
+use fibreplan::{Edition, Lang, Phase, Plan, check, compare};
 
 const USAGE: &str = "\
 Check a network plan against the GIS-Nebenbestimmungen of the German broadband funding.
 
-Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] <plan>...
+Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] [--lang <L>] <plan>...
 
 Arguments:
   <plan>...            a ZIP (Shapefiles or GeoJSON) or GeoJSON files; several make one plan
@@ -18,11 +18,12 @@ Options:
   -p, --phase <N>      1 Markterkundung, 2 Planung, 3 Zwischennachweis, 4 Verwendungsnachweis (required)
   -b, --before <plan>  the previous submission: ids that are gone become warnings
   -f, --format <F>     text (default), json (the report), geojson (the findings as points, to open in a GIS)
+  -l, --lang <L>       language of the report: de (default) or en; names such as layers and fields stay German
   -h, --help           this text
   -V, --version        the version and the editions it knows
 
 Exit status: 0 no errors (warnings may be present), 1 errors, 2 usage or unreadable file.
-The report is in German, in the terms of the GIS-Nebenbestimmungen. It never says a plan is accepted.
+The report uses the terms of the GIS-Nebenbestimmungen. It never says a plan is accepted.
 ";
 
 #[derive(Clone, Copy)]
@@ -38,6 +39,7 @@ struct Options {
     before: Vec<String>,
     plan: Vec<String>,
     format: Format,
+    lang: Lang,
 }
 
 enum Command {
@@ -47,7 +49,7 @@ enum Command {
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
-    let (mut edition, mut phase, mut format) = (None, None, Format::Text);
+    let (mut edition, mut phase, mut format, mut lang) = (None, None, Format::Text, Lang::De);
     let (mut before, mut plan) = (Vec::new(), Vec::new());
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -75,6 +77,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
                     other => return Err(format!("unknown format {other:?}: text, json or geojson")),
                 }
             }
+            "-l" | "--lang" => lang = value("a language: de or en")?.parse()?,
             "--" => plan.extend(args.by_ref()),
             flag if flag.starts_with('-') && flag.len() > 1 => return Err(format!("unknown option {flag}")),
             _ => plan.push(arg),
@@ -85,29 +88,30 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
     if plan.is_empty() {
         return Err("no plan given: a ZIP or GeoJSON files".into());
     }
-    Ok(Command::Check(Options { edition, phase, before, plan, format }))
+    Ok(Command::Check(Options { edition, phase, before, plan, format, lang }))
 }
 
-fn read(paths: &[String]) -> Result<Plan, String> {
+fn read(paths: &[String], lang: Lang) -> Result<Plan, String> {
     let mut plan = Plan::new();
     for path in paths {
         let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-        plan.add(path, &bytes).map_err(|e| e.to_string())?;
+        plan.add(path, &bytes).map_err(|e| e.text(lang))?;
     }
     Ok(plan)
 }
 
 fn run(options: Options) -> Result<bool, String> {
-    let plan = read(&options.plan)?;
+    let lang = options.lang;
+    let plan = read(&options.plan, lang)?;
     let mut report = check(&plan, options.edition, options.phase);
     if !options.before.is_empty() {
-        let before = read(&options.before)?;
+        let before = read(&options.before, lang)?;
         report.extend(compare(&before, &plan, options.edition));
     }
     let text = match options.format {
-        Format::Text => report.to_string(),
-        Format::Json => report.to_json() + "\n",
-        Format::GeoJson => report.to_geojson() + "\n",
+        Format::Text => report.display(lang).to_string(),
+        Format::Json => report.to_json(lang) + "\n",
+        Format::GeoJson => report.to_geojson(lang) + "\n",
     };
     // A closed pipe (`| head`) is not an error worth a message.
     let _ = std::io::stdout().lock().write_all(text.as_bytes());
@@ -135,7 +139,8 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("fibreplan: {}", escaped(&e));
             eprintln!(
-                "Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] <plan>..."
+                "Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] [--lang <L>] \
+                 <plan>..."
             );
             eprintln!("Try 'fibreplan --help' for more.");
             ExitCode::from(2)
