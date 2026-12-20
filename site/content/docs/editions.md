@@ -31,7 +31,8 @@ the archive) or GeoJSON, ETRS89 (EPSG:4258), at most 200 MByte (1.2).
 
 Which network element feeds which: `id_tech` of a site names the `id` of the site that feeds it (-1 when none does),
 `id_netze` of an end user names its HÜP/ApL, GF-Vt or GF-HVt. `x` and `y` of the area layers belong to the CSV form of
-phase 1 and are not required in a Shapefile or GeoJSON.
+phase 1: `x` is the latitude, `y` the longitude (3.1.1). They are required in the CSV, not in a Shapefile or GeoJSON.
+fibreplan reads the CSV as the online platform takes it, and names `x` and `y` that look swapped.
 
 ## Edition 6.0
 
@@ -40,7 +41,8 @@ GIS-Nebenbestimmungen 6.0 of 30 November 2026, with digital construction supervi
 Required fields with no data yet may be `null` in exceptional cases (2.2).
 
 Phase 1 is entered on the online platform of the Projektträger (2.3.1); in phase 3 the digital construction
-supervision replaces the plan and is delivered through the TKU interface (2.3.3). A plan is checked in phases 2 and 4.
+supervision replaces the plan and is delivered through the TKU interface (2.3.3). A plan is checked in phases 2 and 4,
+the [dBÜ delivery](@/docs/delivery.md) in phase 3.
 
 | Section | Layer | Geometry | Required in phase | Fields |
 |---|---|---|---|---|

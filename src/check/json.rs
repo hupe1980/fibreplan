@@ -135,13 +135,21 @@ impl Serialize for Report {
 impl Serialize for In<'_, Report> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let (report, lang) = (self.0, self.1);
-        let mut m = s.serialize_struct("Report", 7)?;
+        let mut m = s.serialize_struct("Report", 9)?;
         m.serialize_field("edition", &report.edition.to_string())?;
         m.serialize_field("phase", &report.phase.number())?;
         m.serialize_field("lang", lang.code())?;
         m.serialize_field("errors", &report.errors().count())?;
         m.serialize_field("warnings", &report.warnings().count())?;
         m.serialize_field("summary", &report.summary(lang))?;
+        let c = report.counts;
+        let mut counts = std::collections::BTreeMap::new();
+        counts.insert("surveyArea", c.survey_area);
+        counts.insert("tenderArea", c.tender_area);
+        counts.insert("endUsers", c.end_users);
+        counts.insert("connectionPoints", c.connection_points);
+        m.serialize_field("counts", &counts)?;
+        m.serialize_field("countsLine", &c.line(lang))?;
         m.serialize_field("findings", &Findings(&report.findings, lang))?;
         m.end()
     }

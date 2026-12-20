@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::{Arg, At, Finding, Findings, Key, Message, Term, id_key, integer, targets};
-use crate::plan::{Layer, Plan};
+use super::{Arg, At, Finding, Findings, Key, Message, SAME_PLACE, Term, id_key, integer, targets};
+use crate::geo::{self, Grid};
+use crate::plan::{Coord, Feature, Geometry, Layer, Plan};
 use crate::spec::{Edition, LayerKind};
 
 use LayerKind::*;
@@ -303,27 +304,101 @@ fn not_in_project_area(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings)
 /// Compares a plan with the previous submission: ids are kept for the same object across the phases (5.1 3.2, 6.0
 /// 2.3 and 2.5.2).
 ///
-/// Returns a [`Rule::IdGone`](super::Rule::IdGone) warning for every id of the previous plan that the new plan no longer has, by layer. The
-/// features named are those of the previous plan.
+/// An object of the previous plan whose id is gone, while exactly one new object of the layer lies at its place (a
+/// point within [`SAME_PLACE`](super::SAME_PLACE), a line with as many positions and the same ends), is
+/// [`Rule::IdChanged`](super::Rule::IdChanged) on the new object, with the old and the new id. Every other id that is
+/// gone is [`Rule::IdGone`](super::Rule::IdGone) on the previous object. A previous submission whose network is of
+/// the other edition is not compared, and one warning says so.
 pub fn compare(previous: &Plan, plan: &Plan, edition: Edition) -> Vec<Finding> {
     let mut out = Findings::new();
+    // The project area looks alike in both editions: only the network tells them apart, as in `check`.
+    let network = |l: &Layer| l.kind(edition).is_some_and(|k| !matches!(k, SurveyArea | TenderArea));
+    let other = |l: &Layer| l.kind(edition.other()).is_some_and(|k| !matches!(k, SurveyArea | TenderArea));
+    if !previous.layers.iter().any(network) && previous.layers.iter().any(other) {
+        let message = Message::new(Key::CheckSkippedPrevious).text_value("edition", edition.to_string());
+        out.push(Finding::new(message).warning());
+        return out.list;
+    }
     for &kind in edition.kinds() {
         let (Some(before), Some(after), Some(id_field)) =
             (previous.layer(edition, kind), plan.layer(edition, kind), kind.id_field(edition))
         else {
             continue;
         };
-        let column = after.column(id_field);
-        let now: HashSet<String> = after.features.iter().filter_map(|f| id_key(f.at(column))).collect();
-        let at = At::new(before, kind, edition);
-        let column = before.column(id_field);
-        for (i, f) in before.features.iter().enumerate() {
-            if id_key(f.at(column)).is_some_and(|id| !now.contains(&id)) {
-                out.push(at.finding(Some(id_field), Some(i), Message::new(Key::IdGone)));
+        let ids = |layer: &Layer| -> Vec<Option<String>> {
+            let column = layer.column(id_field);
+            layer.features.iter().map(|f| id_key(f.at(column))).collect()
+        };
+        let (old, new) = (ids(before), ids(after));
+        let now: HashSet<&String> = new.iter().flatten().collect();
+        let then: HashSet<&String> = old.iter().flatten().collect();
+        // The objects new under their id, by the place where they start.
+        let mut fresh: Grid<usize> = Grid::new();
+        for (j, id) in new.iter().enumerate() {
+            if let (Some(id), Some(start)) = (id, start(&after.features[j]))
+                && !then.contains(id)
+            {
+                fresh.insert(start, j);
+            }
+        }
+        let gone: Vec<usize> =
+            (0..old.len()).filter(|&i| old[i].as_ref().is_some_and(|id| !now.contains(id))).collect();
+        let matches: Vec<Vec<usize>> = gone
+            .iter()
+            .map(|&i| {
+                let f = &before.features[i];
+                start(f).map_or_else(Vec::new, |c| {
+                    fresh
+                        .near(c, SAME_PLACE)
+                        .copied()
+                        .filter(|&j| same_place(f, &after.features[j]))
+                        .collect()
+                })
+            })
+            .collect();
+        let mut claimed: HashMap<usize, usize> = HashMap::new();
+        for m in &matches {
+            for &j in m {
+                *claimed.entry(j).or_default() += 1;
+            }
+        }
+        let (at_before, at_after) = (At::new(before, kind, edition), At::new(after, kind, edition));
+        for (&i, m) in gone.iter().zip(&matches) {
+            match m.as_slice() {
+                [j] if claimed[j] == 1 => {
+                    let message = Message::new(Key::IdChanged)
+                        .text_value("old", old[i].clone().unwrap_or_default())
+                        .text_value("new", new[*j].clone().unwrap_or_default());
+                    out.push_group(at_after.finding(Some(id_field), Some(*j), message));
+                }
+                _ => out.push(at_before.finding(Some(id_field), Some(i), Message::new(Key::IdGone))),
             }
         }
     }
     out.list
+}
+
+fn start(f: &Feature) -> Option<Coord> {
+    f.geometry.as_ref().and_then(|g| g.coords().next().copied())
+}
+
+/// Whether two features lie at the same place: one point each within [`SAME_PLACE`], or lines of as many positions
+/// whose ends match.
+fn same_place(a: &Feature, b: &Feature) -> bool {
+    let near = |p: &Coord, q: &Coord| geo::distance(*p, *q) <= SAME_PLACE;
+    match (&a.geometry, &b.geometry) {
+        (Some(Geometry::Points(p)), Some(Geometry::Points(q))) => {
+            p.len() == 1 && q.len() == 1 && near(&p[0], &q[0])
+        }
+        (Some(Geometry::Lines(p)), Some(Geometry::Lines(q))) => {
+            let (p, q): (Vec<&Coord>, Vec<&Coord>) =
+                (p.iter().flatten().collect(), q.iter().flatten().collect());
+            p.len() == q.len()
+                && p.first().zip(q.first()).is_some_and(|(a, b)| near(a, b))
+                && p.last().zip(q.last()).is_some_and(|(a, b)| near(a, b))
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

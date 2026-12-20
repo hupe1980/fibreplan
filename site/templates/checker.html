@@ -52,11 +52,18 @@
         </label>
       </div>
       <label class="drop" id="drop">
-        <input type="file" name="files" multiple accept=".zip,.geojson,.json">
+        <input type="file" name="files" multiple accept=".zip,.geojson,.json,.csv,.las,.laz,.obj,.mtl,.jpg,.jpeg,.png">
         <strong>{{ ui.drop }}</strong>
         <span>{{ ui.drop_hint }}</span>
         <span class="files" id="files"></span>
       </label>
+      <details class="before">
+        <summary>{{ ui.before }}</summary>
+        <label>{{ ui.before_hint }}
+          <input type="file" name="before" multiple accept=".zip,.geojson,.json">
+        </label>
+        <span class="files" id="before-files"></span>
+      </details>
       <p class="private">{{ ui.private }}</p>
       <button class="btn btn-primary" type="submit">{{ ui.check }}</button>
     </form>

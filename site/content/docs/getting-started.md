@@ -60,8 +60,9 @@ let points = report.to_geojson(Lang::De); // the findings as points, each at `Fe
 and reads a ZIP or GeoJSON, so a plan can be put together from an upload of several files. The library does no I/O
 and builds for `wasm32-unknown-unknown`: it is what the checker runs.
 
-To compare with the previous submission, `compare(&previous, &plan, edition)` returns a warning for every id that is
-gone: an id stays with its object for the whole project.
+To compare with the previous submission, `compare(&previous, &plan, edition)` returns a warning for every id that
+changed or is gone: an id stays with its object for the whole project. An object at the same place under another id
+is named with both ids; an object that is gone, with its old id.
 
 ## Which edition, which phase
 
@@ -72,6 +73,6 @@ The grant notice (Zuwendungsbescheid) names the edition; both are in use for yea
 | Format | Shapefile or GeoJSON | GeoJSON only |
 | Coordinates | ETRS89, EPSG:4258 | WGS84, EPSG:4326 |
 | Size | 200 MByte | 250 MByte |
-| Phases with a plan | 1, 2, 3, 4 | 2 and 4 (1: online platform, 3: digital construction supervision) |
+| Phases with a plan | 1 (the address list, also as CSV), 2, 3, 4 | 2 and 4 (1: online platform; 3: the [dBÜ delivery](@/docs/delivery.md) is checked) |
 
 The layers and fields of each edition: [Editions](@/docs/editions.md).

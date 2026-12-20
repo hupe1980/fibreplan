@@ -5,7 +5,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::check::{Arg, Finding, Key, Message};
-use crate::read::{self, Encoding};
+use crate::delivery::{self, Delivery};
+use crate::read::{self, Encoding, csv};
 use crate::spec::{Edition, LayerKind};
 use crate::{Error, read::zip};
 
@@ -185,6 +186,8 @@ pub enum Format {
     Shapefile,
     /// A GeoJSON file.
     GeoJson,
+    /// A CSV file: the address list of 5.1 phase 1 (1.2).
+    Csv,
 }
 
 /// A layer: one Shapefile or one GeoJSON file.
@@ -261,6 +264,8 @@ pub struct Plan {
     pub(crate) extra_files: Vec<String>,
     /// How many entries macOS added when packing (`__MACOSX/`, `._*`, `.DS_Store`): never read.
     pub(crate) macos_files: usize,
+    /// The files of a dBÜ delivery (6.0 2.4), as summaries.
+    pub(crate) delivery: Delivery,
 }
 
 impl Plan {
@@ -285,20 +290,59 @@ impl Plan {
         Ok(plan)
     }
 
-    /// Adds a file as submitted: a ZIP archive, or a GeoJSON file.
+    /// Adds a file as submitted: a ZIP archive, GeoJSON, a CSV (the address list of 5.1 phase 1, or a trajectory), or a
+    /// file of a dBÜ delivery (point cloud, mesh, material, photo).
     ///
-    /// Only bytes that are neither are an error, and it names the file; everything else that goes wrong becomes a
-    /// finding. A part of a Shapefile on its own is an error that says to pack the parts in one ZIP (5.1 1.2).
+    /// Only bytes that are none of these are an error, and it names the file; everything else that goes wrong becomes
+    /// a finding. A part of a Shapefile on its own is an error that says to pack the parts in one ZIP (5.1 1.2).
     pub fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.add_head(name, bytes, bytes.len() as u64)
+    }
+
+    /// How many bytes of a file [`Plan::add_head`] reads: the first MiB of a point cloud or mesh, 256 KiB of an image;
+    /// `None` for every other file, which is read whole. A caller that reads files from disk or from a browser reads
+    /// only this much of a point cloud of gigabytes.
+    pub fn head_len(name: &str) -> Option<usize> {
+        delivery::Kind::of(name).and_then(delivery::Kind::head_len)
+    }
+
+    /// Adds a file from its first bytes and its true size: as [`Plan::add`], for a file of which
+    /// [`Plan::head_len`] bytes were read. For any other file `head` must be the whole file.
+    pub fn add_head(&mut self, name: &str, head: &[u8], size: u64) -> Result<(), Error> {
         let lower = name.to_ascii_lowercase();
         if SHAPEFILE_PARTS.iter().any(|ext| lower.ends_with(&format!(".{ext}"))) {
             return Err(Error::new(Key::ShapefilePart).in_file(file_name(name)));
         }
-        if bytes.starts_with(b"PK") || lower.ends_with(".zip") {
-            self.add_zip(bytes, UNPACKED_BUDGET).map_err(|e| e.in_file(file_name(name)))
+        if let Some(kind) = delivery::Kind::of(name) {
+            self.delivery.add(kind, file_name(name), head, size);
+            Ok(())
+        } else if lower.ends_with(".csv") {
+            self.add_csv(name, head)
+        } else if head.starts_with(b"PK") || lower.ends_with(".zip") {
+            self.add_zip(head, UNPACKED_BUDGET).map_err(|e| e.in_file(file_name(name)))
         } else {
-            self.add_geojson(name, bytes)
+            self.add_geojson(name, head)
         }
+    }
+
+    /// A CSV: the address list of 3.1.1 when it names an address, else a trajectory of a dBÜ delivery.
+    fn add_csv(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        let table = csv::table(bytes).map_err(|e| e.in_file(file_name(name)))?;
+        if !csv::is_address_list(&table) {
+            self.delivery.add_trajectory(file_name(name), &table);
+            return Ok(());
+        }
+        let list = csv::address_list(stem(name), table);
+        for (flag, key) in [(list.swapped, Key::CoordinatesSwapped), (!list.utf8, Key::Encoding)] {
+            if flag {
+                let mut finding = Finding::new(Message::new(key));
+                finding.layer = Some(list.layer.name.clone());
+                self.note(finding);
+            }
+        }
+        self.size = self.size.saturating_add(bytes.len());
+        self.layers.push(list.layer);
+        Ok(())
     }
 
     /// Reads a GeoJSON file and adds it as a layer.
@@ -327,6 +371,7 @@ impl Plan {
         // files each on their own.
         let mut groups: BTreeMap<(&str, &str), BTreeMap<String, &zip::Entry>> = BTreeMap::new();
         let mut geojson = Vec::new();
+        let mut others = Vec::new();
         for entry in &entries {
             if macos_metadata(&entry.name) {
                 self.macos_files += 1;
@@ -345,7 +390,16 @@ impl Plan {
                     }
                     groups.entry((folder, stem)).or_default().insert(ext, entry);
                 }
+                _ if delivery::Kind::of(file).is_some() || ext == "csv" => others.push(entry),
                 _ => self.extra_files.push(entry.name.clone()),
+            }
+        }
+        for entry in others {
+            let Some(data) = self.unpack(bytes, entry, &mut budget) else { continue };
+            let file = file_name(&entry.name);
+            let size = data.len() as u64;
+            if let Err(e) = self.add_head(file, &data, size) {
+                self.unreadable(&entry.name, e);
             }
         }
         for (stem, json) in geojson {
@@ -428,7 +482,10 @@ fn stem(name: &str) -> &str {
     let file = file_name(name);
     match file.rsplit_once('.') {
         Some((stem, ext))
-            if ["geojson", "json"].iter().chain(&SHAPEFILE_PARTS).any(|e| ext.eq_ignore_ascii_case(e)) =>
+            if ["geojson", "json", "csv"]
+                .iter()
+                .chain(&SHAPEFILE_PARTS)
+                .any(|e| ext.eq_ignore_ascii_case(e)) =>
         {
             stem
         }

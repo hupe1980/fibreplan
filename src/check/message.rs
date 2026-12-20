@@ -256,20 +256,32 @@ messages! {
         "in Phase 1 werden die Daten über die Onlineplattform des Projektträgers erfasst (2.3.1), ein Netzplan ist nicht einzureichen",
         "in phase 1 the data are entered on the online platform of the Projektträger (2.3.1); no network plan is submitted";
     NoPlanInPhaseConstruction = "NoPlanInPhase.construction", NoPlanInPhase,
-        "in Phase 3 ersetzt die digitale Bauüberwachung (dBÜ) die Fortschreibung des Netzplans (2.3.3); ihre Daten gehen über die TKU-Schnittstelle",
-        "in phase 3 the digital construction supervision (dBÜ) replaces updating the network plan (2.3.3); its data go through the TKU interface";
+        "in Phase 3 ersetzt die digitale Bauüberwachung (dBÜ) die Fortschreibung des Netzplans (2.3.3): geprüft wird die Lieferung der dBÜ, nicht der Netzplan",
+        "in phase 3 the digital construction supervision (dBÜ) replaces updating the network plan (2.3.3): the dBÜ delivery is checked, not the network plan";
     TooLarge = "TooLarge", TooLarge,
         "Einreichung mit {size} MByte, erlaubt sind {limit} MByte",
         "submission of {size} MByte, {limit} MByte allowed";
+    TooLargePhoto = "TooLarge.photo", TooLarge,
+        "Foto mit {size} MByte, erlaubt sind höchstens 10 MByte (2.4.2)",
+        "photo of {size} MByte, at most 10 MByte allowed (2.4.2)";
     WrongFormat = "WrongFormat", WrongFormat,
-        "Shapefile, erlaubt ist nur GeoJSON (2.2)",
-        "Shapefile, only GeoJSON is allowed (2.2)";
+        "{format}, erlaubt ist nur GeoJSON (2.2)",
+        "{format}, only GeoJSON is allowed (2.2)";
+    WrongFormatCsvPhase = "WrongFormat.csvPhase", WrongFormat,
+        "CSV ist nur für die Erstantragstellung und das Markterkundungsverfahren zulässig (1.2)",
+        "CSV is allowed only for the first application and the market survey (1.2)";
+    WrongFormatPhoto = "WrongFormat.photo", WrongFormat,
+        "kein JPEG: Fotos sind im Dateiformat JPEG einzureichen (2.4.2)",
+        "not a JPEG: photos are submitted as JPEG (2.4.2)";
     ExtraFile = "ExtraFile", ExtraFile,
         "im Archiv dürfen sich keine weiteren Dateien befinden (1.2): {files}",
         "the archive must hold no other files (1.2): {files}";
     ExtraFileUnchecked = "ExtraFile.unchecked", ExtraFile,
         "weitere Dateien im Archiv, nicht geprüft: {files}",
         "other files in the archive, not checked: {files}";
+    ExtraFileDelivery = "ExtraFile.delivery", ExtraFile,
+        "Dateien der digitalen Bauüberwachung, geprüft nur nach Version 6.0 in Phase 3: {files}",
+        "files of the digital construction supervision, checked only against version 6.0 in phase 3: {files}";
     ExtraFileMacos = "ExtraFile.macos", ExtraFile,
         "im Archiv dürfen sich keine weiteren Dateien befinden (1.2): Metadaten von macOS (__MACOSX, ._*, .DS_Store), die beim Packen auf dem Mac entstehen",
         "the archive must hold no other files (1.2): macOS metadata (__MACOSX, ._*, .DS_Store), made when packing on a Mac";
@@ -282,15 +294,33 @@ messages! {
     WrongCrs = "WrongCrs", WrongCrs,
         "Koordinatenreferenzsystem {crs}, verlangt ist {required}",
         "coordinate reference system {crs}, {required} is required";
+    WrongCrsPointCloud = "WrongCrs.pointCloud", WrongCrs,
+        "Koordinatenreferenzsystem {crs}, verlangt ist ETRS89 / UTM Zone 32N oder 33N (EPSG:25832, EPSG:25833) (2.4.2)",
+        "coordinate reference system {crs}, ETRS89 / UTM zone 32N or 33N (EPSG:25832, EPSG:25833) is required (2.4.2)";
+    WrongCrsTrajectory = "WrongCrs.trajectory", WrongCrs,
+        "Positionen ab Zeile {row} sind keine UTM-Koordinaten in Deutschland: verlangt sind Meter in EPSG:25832 oder EPSG:25833 (2.4.2)",
+        "positions from row {row} on are no UTM coordinates in Germany: metres in EPSG:25832 or EPSG:25833 are required (2.4.2)";
     CrsNotStated = "CrsNotStated", CrsNotStated,
         "kein Koordinatenreferenzsystem angegeben",
         "no coordinate reference system stated";
+    CrsNotStatedRfc7946 = "CrsNotStated.rfc7946", CrsNotStated,
+        "GeoJSON ohne crs gilt als WGS84 (RFC 7946), verlangt ist ETRS89 (EPSG:4258) (1.2)",
+        "GeoJSON without crs is WGS84 (RFC 7946), ETRS89 (EPSG:4258) is required (1.2)";
+    CrsNotStatedPointCloud = "CrsNotStated.pointCloud", CrsNotStated,
+        "kein Koordinatenreferenzsystem angegeben, verlangt ist ETRS89 / UTM Zone 32N oder 33N (EPSG:25832, EPSG:25833) (2.4.2)",
+        "no coordinate reference system stated, ETRS89 / UTM zone 32N or 33N (EPSG:25832, EPSG:25833) is required (2.4.2)";
     OutsideGermanyMetres = "OutsideGermany.metres", OutsideGermany,
         "keine Längen- und Breitengrade (eher Meter): verlangt sind Grad in {crs} ({section})",
         "no longitude and latitude (rather metres): degrees in {crs} are required ({section})";
     OutsideGermany = "OutsideGermany", OutsideGermany,
         "Koordinaten außerhalb Deutschlands",
         "coordinates outside Germany";
+    OutsideGermanyPhoto = "OutsideGermany.photo", OutsideGermany,
+        "Aufnahmeort außerhalb Deutschlands",
+        "taken outside Germany";
+    OutsideGermanyOrigin = "OutsideGermany.origin", OutsideGermany,
+        "Ursprung des 3D-Mesh nicht in Grad in Deutschland: verlangt ist WGS84 (EPSG:4326) (2.4.2)",
+        "origin of the 3D mesh not in degrees in Germany: WGS84 (EPSG:4326) is required (2.4.2)";
     OtherEdition = "OtherEdition", OtherEdition,
         "die Layer passen zur Version {other} der GIS-Nebenbestimmungen, geprüft wurde nach Version {edition}",
         "the layers fit version {other} of the GIS-Nebenbestimmungen, checked against version {edition}";
@@ -306,6 +336,12 @@ messages! {
     FieldMissing = "FieldMissing", FieldMissing,
         "Pflichtfeld für die {phase}",
         "required field for {phase}";
+    FieldMissingTrajectory = "FieldMissing.trajectory", FieldMissing,
+        "Pflichtangabe der Trajektorie fehlt (2.4.2)",
+        "required content of the trajectory missing (2.4.2)";
+    FieldMissingVectorData = "FieldMissing.vectorData", FieldMissing,
+        "Pflichtangabe der Vektordaten fehlt (2.4.1)",
+        "required content of the vector data missing (2.4.1)";
     FieldEmpty = "FieldEmpty", FieldEmpty,
         "Pflichtfeld leer: nur in Ausnahmefällen zulässig",
         "required field empty: allowed only in exceptional cases";
@@ -429,9 +465,98 @@ messages! {
     CheckSkippedWork = "CheckSkipped.work", CheckSkipped,
         "Lage zu Trassen und Leerrohren nicht zu Ende geprüft: Netz zu groß für diese Prüfung",
         "position relative to trenches and ducts not fully checked: network too large for this check";
+    CheckSkippedCrs = "CheckSkipped.crs", CheckSkipped,
+        "Koordinatenreferenzsystem nicht geprüft: es steht hinter dem gelesenen Anfang der Datei",
+        "coordinate reference system not checked: it comes after the part of the file read";
+    CheckSkippedPrevious = "CheckSkipped.previous", CheckSkipped,
+        "vorige Einreichung nicht verglichen: sie hat keinen Layer der Version {edition}",
+        "previous submission not compared: it has no layer of version {edition}";
     IdGone = "IdGone", IdGone,
         "in der vorigen Einreichung vorhanden, jetzt nicht mehr",
         "in the previous submission, gone now";
+    IdChanged = "IdChanged", IdChanged,
+        "in der vorigen Einreichung {old}, jetzt {new} am selben Ort: die ID ist für dasselbe Objekt beizubehalten",
+        "{old} in the previous submission, now {new} at the same place: the id is kept for the same object";
+    NoConnectionPoint = "NoConnectionPoint", NoConnectionPoint,
+        "keine HÜP/ApL (art 16) in Bauten und Netztechnik mit dieser uuid",
+        "no HÜP/ApL (art 16) in Bauten und Netztechnik with this uuid";
+    CoordinatesSwapped = "CoordinatesSwapped", CoordinatesSwapped,
+        "x und y vertauscht: x ist laut Tabelle die geografische Breite, y die Länge (3.1.1); die Punkte wurden so gelesen",
+        "x and y swapped: by the table x is the latitude, y the longitude (3.1.1); the points were read that way";
+    Encoding = "Encoding", Encoding,
+        "nicht in UTF-8, als Windows-1252 gelesen: die Onlineplattform erwartet UTF-8",
+        "not UTF-8, read as Windows-1252: the online platform expects UTF-8";
+
+    // The digital construction supervision (dBÜ) of 6.0 2.4.
+    FileMissingPointCloud = "FileMissing.pointCloud", FileMissing,
+        "Pflichtdatei fehlt: Punktwolke im Dateiformat .LAS/.LAZ (2.4.2)",
+        "required file missing: point cloud as .LAS/.LAZ (2.4.2)";
+    FileMissingTrajectory = "FileMissing.trajectory", FileMissing,
+        "Pflichtdatei fehlt: Trajektorien-Daten im Dateiformat .CSV (2.4.2)",
+        "required file missing: trajectory as .CSV (2.4.2)";
+    FileMissingMesh = "FileMissing.mesh", FileMissing,
+        "Pflichtdatei fehlt: 3D-Mesh im Dateiformat .OBJ (2.4.2)",
+        "required file missing: 3D mesh as .OBJ (2.4.2)";
+    FileMissingPhotos = "FileMissing.photos", FileMissing,
+        "Pflichtdatei fehlt: ergänzende Fotoaufnahmen im Dateiformat .JPEG (2.4.2)",
+        "required file missing: supplementary photos as .JPEG (2.4.2)";
+    FileMissingVectorData = "FileMissing.vectorData", FileMissing,
+        "Pflichtdatei fehlt: Vektordaten (GeoJSON) mit den Angaben nach 2.4.1",
+        "required file missing: vector data (GeoJSON) with the content of 2.4.1";
+    FileMissingMaterial = "FileMissing.material", FileMissing,
+        "die MTL-Datei {file} fehlt in der Lieferung (2.4.2)",
+        "the MTL file {file} is missing from the delivery (2.4.2)";
+    FileMissingTexture = "FileMissing.texture", FileMissing,
+        "die Texturdatei {file} fehlt in der Lieferung (2.4.2)",
+        "the texture file {file} is missing from the delivery (2.4.2)";
+    FileMissingNoMaterial = "FileMissing.noMaterial", FileMissing,
+        "nennt keine MTL-Datei (mtllib); zum 3D-Mesh gehört eine MTL-Datei (2.4.2)",
+        "names no MTL file (mtllib); the 3D mesh comes with an MTL file (2.4.2)";
+    PointCloudFieldGpsTime = "PointCloudField.gpsTime", PointCloudField,
+        "Punktformat {format} ohne Zeitstempel (gps_seconds): jeder Punkt muss einen Zeitstempel aufweisen (2.4.2)",
+        "point format {format} without time stamp (gps_seconds): every point must have one (2.4.2)";
+    PointCloudFieldRgb = "PointCloudField.rgb", PointCloudField,
+        "Punktformat {format} ohne Farbwerte (RGB) (2.4.2)",
+        "point format {format} without colour values (RGB) (2.4.2)";
+    PointCloudFieldConfidence = "PointCloudField.confidence", PointCloudField,
+        "keine Dimension für den Konfidenzwert: anzugeben, soweit vom Sensorsystem unterstützt (2.4.2)",
+        "no dimension for the confidence value: to be given where the sensor system supports it (2.4.2)";
+    HeightSystem = "HeightSystem", HeightSystem,
+        "Höhenbezugssystem {system}, verlangt ist DHHN2016 (2.4.2)",
+        "height reference system {system}, DHHN2016 is required (2.4.2)";
+    HeightSystemNotStated = "HeightSystem.notStated", HeightSystem,
+        "kein Höhenbezugssystem angegeben, verlangt ist DHHN2016 (2.4.2)",
+        "no height reference system stated, DHHN2016 is required (2.4.2)";
+    RecordingRate = "RecordingRate", RecordingRate,
+        "aufgezeichnet mit {rate} Hz, verlangt sind mindestens 5 Hz (2.4.2)",
+        "recorded at {rate} Hz, at least 5 Hz is required (2.4.2)";
+    RecordingRateGap = "RecordingRate.gap", RecordingRate,
+        "Lücke von {gap} s nach {time} s (Zeile {row}): die Trajektorie ist kontinuierlich aufzuzeichnen (2.4.2)",
+        "gap of {gap} s after {time} s (row {row}): the trajectory is recorded continuously (2.4.2)";
+    RecordingRateBackwards = "RecordingRate.backwards", RecordingRate,
+        "Zeitstempel läuft in Zeile {row} rückwärts",
+        "time stamp runs backwards in row {row}";
+    ScanLengthTooLong = "ScanLength.tooLong", ScanLength,
+        "Anfang und Ende der Trajektorie liegen {distance} m auseinander: ein zusammenhängender Scan ist höchstens 100 m lang (2.4.2)",
+        "start and end of the trajectory are {distance} m apart: a contiguous scan is at most 100 m long (2.4.2)";
+    ScanLengthTooShort = "ScanLength.tooShort", ScanLength,
+        "Punktwolke höchstens {extent} m ausgedehnt: ein Scan ist mindestens 2 m lang (2.4.2)",
+        "point cloud at most {extent} m wide: a scan is at least 2 m long (2.4.2)";
+    ScanLengthPath = "ScanLength.path", ScanLength,
+        "Weg der Trajektorie {path} m, Anfang und Ende {distance} m auseinander: auch ein gekrümmter Scan ist höchstens 100 m lang (2.4.2, 2.4.6)",
+        "trajectory path {path} m, start and end {distance} m apart: a curved scan too is at most 100 m long (2.4.2, 2.4.6)";
+    ExifMissingTime = "ExifMissing.time", ExifMissing,
+        "EXIF ohne Aufnahmezeitpunkt (Datum, Uhrzeit) (2.4.2)",
+        "EXIF without the time of capture (date, time) (2.4.2)";
+    ExifMissingPosition = "ExifMissing.position", ExifMissing,
+        "EXIF ohne Koordinaten (Breiten- und Längengrad, EPSG:4326) (2.4.2)",
+        "EXIF without coordinates (latitude and longitude, EPSG:4326) (2.4.2)";
+    FewPhotos = "FewPhotos", FewPhotos,
+        "{photos} Fotos für {length} m Trajektorie: die Bilddokumentation soll flächendeckend erfolgen, ca. alle zwei Meter (2.4.2)",
+        "{photos} photos for {length} m of trajectory: the photos are to cover the section, about every two metres (2.4.2)";
+    AccuracyTooLow = "AccuracyTooLow", AccuracyTooLow,
+        "gemessene Lagegenauigkeit {value} m, verlangt sind höchstens 0,10 m (2.4.2)",
+        "measured positional accuracy {value} m, at most 0.10 m is required (2.4.2)";
 
     // What the readers say: in an `Unreadable` finding, or as the error of a file that cannot be added.
     ShapefilePart = "Unreadable.shapefilePart", Unreadable,
@@ -518,6 +643,15 @@ messages! {
     CoordinateNotNumber = "Unreadable.coordinateNotNumber", Unreadable,
         "kein gültiges GeoJSON: Objekt {object}: Koordinate ist keine Zahl (Zeile {line}, Spalte {column})",
         "not valid GeoJSON: object {object}: a coordinate is not a number (line {line}, column {column})";
+    NotLas = "Unreadable.notLas", Unreadable,
+        "keine LAS/LAZ-Datei",
+        "not a LAS/LAZ file";
+    CsvEmpty = "Unreadable.csvEmpty", Unreadable,
+        "CSV-Datei ohne Kopfzeile",
+        "CSV file without a header line";
+    CsvQuote = "Unreadable.csvQuote", Unreadable,
+        "CSV-Datei: Anführungszeichen ab Zeile {line} nicht geschlossen",
+        "CSV file: quote from line {line} on not closed";
     PositionTooShort = "Unreadable.positionTooShort", Unreadable,
         "kein gültiges GeoJSON: Objekt {object}: Position mit weniger als zwei Koordinaten (Zeile {line}, Spalte {column})",
         "not valid GeoJSON: object {object}: position with fewer than two coordinates (line {line}, column {column})";

@@ -17,7 +17,7 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
-EXPORTS = {"memory", "alloc", "dealloc", "reset", "add", "check", "geojson"}
+EXPORTS = {"memory", "alloc", "dealloc", "reset", "head_len", "add", "check", "geojson"}
 SINKS = re.compile(
     r"\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\s*\(|new\s+Function"
     r"|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)"

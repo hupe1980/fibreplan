@@ -22,10 +22,15 @@ fn errors_first_with_a_header() {
     let text = report.to_string();
     let mut lines = text.lines();
     assert_eq!(lines.next(), Some("GIS-NB 6.0, Phase 4 (Verwendungsnachweis): 2 Fehler, 2 Hinweise"));
+    assert_eq!(
+        lines.next(),
+        Some("Mengen: Projektgebiet nach Vergabeverfahren 2 Adressen, Endverbraucher 2, HÜP/ApL 2")
+    );
     let severities: Vec<_> = lines.map(|l| l.split(' ').next().unwrap()).collect();
     assert_eq!(severities, ["Fehler", "Fehler", "Hinweis", "Hinweis"], "{text}");
     let clean = check(&plan(), Edition::V6_0, Phase::Planning).to_string();
-    assert_eq!(clean, "GIS-NB 6.0, Phase 2 (Planung): 0 Fehler, 0 Hinweise\n");
+    assert!(clean.starts_with("GIS-NB 6.0, Phase 2 (Planung): 0 Fehler, 0 Hinweise\nMengen: "), "{clean}");
+    assert_eq!(clean.lines().count(), 2, "{clean}");
 }
 
 #[test]
@@ -69,8 +74,10 @@ fn json() {
 
     let no_plan = check(&plan(), Edition::V6_0, Phase::InterimReport);
     let json: serde_json::Value = serde_json::from_str(&no_plan.to_json(fibreplan::Lang::De)).unwrap();
-    assert_eq!(json["findings"][0]["layer"], serde_json::Value::Null);
-    assert_eq!(json["findings"][0]["rule"], "NoPlanInPhase");
+    let findings = json["findings"].as_array().unwrap();
+    let no_plan = findings.iter().find(|f| f["rule"] == "NoPlanInPhase").unwrap();
+    assert_eq!(no_plan["layer"], serde_json::Value::Null);
+    assert_eq!(no_plan["key"], "NoPlanInPhase.construction");
 }
 
 #[test]

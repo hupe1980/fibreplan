@@ -32,11 +32,16 @@ serve: wasm
 
 # Every reader under cargo-fuzz for `secs` seconds each, seeded with the test plans. Needs nightly.
 fuzz secs="60":
-    mkdir -p fuzz/corpus/zip fuzz/corpus/geojson fuzz/corpus/shapefile
+    mkdir -p fuzz/corpus/zip fuzz/corpus/geojson fuzz/corpus/shapefile fuzz/corpus/delivery
     cp tests/data/*.zip fuzz/corpus/zip/
     cp tests/data/*.geojson fuzz/corpus/geojson/
     unzip -oq tests/data/plan-6.0.zip -d fuzz/corpus/geojson
-    for target in zip geojson shapefile; do RUSTFLAGS= cargo +nightly fuzz run "$target" -- -max_total_time={{secs}}; done
+    i=0; for f in tests/data/delivery/scan.las tests/data/delivery/photo-01.jpg tests/data/delivery/scan.obj tests/data/delivery/scan.mtl tests/data/delivery/trajectory.csv tests/data/addresses.csv; do { printf "\\$(printf %o $i)"; cat "$f"; } > fuzz/corpus/delivery/$i; i=$((i + 1)); done
+    for target in zip geojson shapefile delivery; do RUSTFLAGS= cargo +nightly fuzz run "$target" -- -max_total_time={{secs}}; done
+
+# The page of every message key, written again from the test that provokes each one.
+keys:
+    BLESS=1 cargo test --test keys
 
 # The invented test plans, written again.
 test-data:

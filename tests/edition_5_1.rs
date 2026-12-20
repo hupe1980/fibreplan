@@ -313,11 +313,18 @@ fn ids_should_stay_across_phases() {
     let mut after = plan();
     layer(&mut after, LayerKind::Connections).features.remove(1);
     set(&mut after, LayerKind::Connections, 1, "id", Value::Integer(4));
-    let gone = compare(&before, &after, V);
-    assert_eq!(gone.len(), 1);
-    assert_eq!(gone[0].rule, Rule::IdGone);
-    let ids: Vec<_> = gone[0].features.iter().map(|f| f.id.clone().unwrap()).collect();
-    assert_eq!(ids, ["2", "3"]);
+    let found = compare(&before, &after, V);
+    // Connection 2 is gone; connection 3 is at its place under id 4: the same object under a new id.
+    assert_eq!(found.len(), 2, "{found:?}");
+    let changed = found.iter().find(|f| f.rule == Rule::IdChanged).unwrap();
+    assert_eq!(changed.features[0].id.as_deref(), Some("4"));
+    assert_eq!(
+        changed.message.text(fibreplan::Lang::En),
+        "3 in the previous submission, now 4 at the same place: the id is kept for the same object"
+    );
+    let gone = found.iter().find(|f| f.rule == Rule::IdGone).unwrap();
+    let ids: Vec<_> = gone.features.iter().map(|f| f.id.clone().unwrap()).collect();
+    assert_eq!(ids, ["2"]);
 }
 
 /// A layer without one of its fields, as a GIS program exports it when the field was deleted.

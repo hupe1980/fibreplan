@@ -14,7 +14,9 @@ edition = "Edition of the GIS-Nebenbestimmungen"
 choose = "please choose"
 v51 = "Shapefile or GeoJSON, ETRS89"
 drop = "Drop the network plan here"
-drop_hint = "or click: one ZIP (Shapefiles or GeoJSON) or several GeoJSON files; Shapefiles only in a ZIP"
+drop_hint = "or click: one ZIP (Shapefiles or GeoJSON), GeoJSON files, the address list as CSV (5.1 phase 1), or in 6.0 phase 3 the files of the digital construction supervision, also as a folder"
+before = "Previous submission (optional)"
+before_hint = "The network plan of the previous phase: ids that changed or are gone are named"
 private = "The files do not leave this browser: the check runs as WebAssembly on this device, the module cannot send anything, and the page may not connect to any other server."
 check = "Check"
 report = "Report as JSON"
@@ -24,7 +26,7 @@ findings_file = "fibreplan-findings.geojson"
 note = "The report does not say that a plan is accepted: that is for the Projektträger to decide. Errors break a rule of the GIS-Nebenbestimmungen; warnings name what reviewers commonly ask about."
 noscript = "The check in the browser needs JavaScript and WebAssembly. Without them:"
 command_line = "the command line"
-features = ["GIS-Nebenbestimmungen 5.1 and 6.0, per phase", "Required fields, values, auxiliary tables and references", "Geometry and coordinate reference system", "Findings as GeoJSON for QGIS", "Findings in English or German", "No upload: the check runs in the browser"]
+features = ["GIS-Nebenbestimmungen 5.1 and 6.0, per phase", "Required fields, values, auxiliary tables and references", "Geometry and coordinate reference system", "Findings as GeoJSON for QGIS", "Digital construction supervision (dBÜ) in phase 3", "Ids across phases", "Findings in English or German", "No upload: the check runs in the browser"]
 +++
 
 ## What is checked

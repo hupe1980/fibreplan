@@ -79,7 +79,7 @@ text = "Phase 4: the network as built, in the most detail."
 [[extra.terms]]
 term = "digitale Bauüberwachung (dBÜ)"
 en = "digital construction supervision"
-text = "6.0: measurements, scans and photos taken during construction, delivered through the TKU interface. Not part of the plan, not checked by fibreplan."
+text = "6.0: point clouds, trajectory, mesh, photos and vector data of each scan taken during construction, delivered through the TKU interface instead of the plan in phase 3. fibreplan checks what the files state about themselves."
 
 [[extra.terms]]
 term = "Bauten und Netztechnik"
@@ -145,7 +145,7 @@ A funded project submits its network plan to the Projektträger at fixed steps. 
 |---|---|---|
 | 1 Markterkundung | project area as a file | online platform, no file |
 | 2 Planung | planned network | planned network |
-| 3 Zwischennachweis | network so far | digital construction supervision, no plan |
+| 3 Zwischennachweis | network so far | digital construction supervision (dBÜ), no plan |
 | 4 Verwendungsnachweis | network as built | network as built, with the auxiliary tables |
 
 ## What a plan holds

@@ -1,5 +1,6 @@
-"""Writes the invented test plans in tests/data: a small network that meets edition 5.1 in phase 4, and the same
-network for edition 6.0 (GeoJSON in WGS84, with the auxiliary tables).
+"""Writes the invented test plans in tests/data: a small network that meets edition 5.1 in phase 4, the same
+network for edition 6.0 (GeoJSON in WGS84, with the auxiliary tables), the address list of 5.1 phase 1 as CSV, the
+5.1 plan as QGIS writes it, and the delivery of the digital construction supervision (6.0 2.4) of one 40 m scan.
 
 Run with `python3 -I tools/make_test_plans.py`. Only the standard library is used. Every place, name and number is
 invented.
@@ -320,6 +321,123 @@ def folders():
     return rest + both
 
 
+def addresses_csv():
+    """The address list of 5.1 phase 1 as a spreadsheet writes it: semicolons, decimal commas, Windows-1252."""
+    fields = [f[0] for f in area_fields(False)]
+    out = [";".join(fields)]
+    for row, (lon, lat) in zip(area_rows(False), [C, D]):
+        values = dict(zip(fields, row))
+        values.update(stra_name="Lindenstraße", x=lat, y=lon)
+        out.append(";".join("" if v is None else str(v).replace(".", ",") if isinstance(v, float) else str(v)
+                            for v in values.values()))
+    return ("\r\n".join(out) + "\r\n").encode("cp1252")
+
+
+def qgis():
+    """The 5.1 plan as QGIS writes it through OGR: a .cpg per layer, numbers as Real 24.15, points with Z."""
+    layers = {}
+    for name, (shape_type, fields, geometries, rows) in LAYERS.items():
+        real = [(n, k, 24, 15) if k == "N" and d else (n, k, ln, d) for n, k, ln, d in fields]
+        layers[name] = ({1: 11}.get(shape_type, shape_type), real, geometries, rows)
+    entries = list(files(layers=layers))
+    entries += [(f"{name}.cpg", b"UTF-8") for name in LAYERS]
+    return entries
+
+
+# The scan of the delivery: 40 m east along the Lindenweg, in ETRS89 / UTM 32N (invented).
+SCAN_E, SCAN_N, SCAN_LEN = 535_000.0, 5_650_700.0, 40.0
+SCAN_LON, SCAN_LAT = 9.4950, 51.0010
+
+
+def las():
+    """A LAS 1.4 header of point format 7 (GPS time, RGB): EPSG:25832, DHHN2016 (7837), an extra dimension
+    Confidence. The points are left out: only the header is read."""
+    keys = [(1, 1, 0, 2), (3072, 0, 1, 25832), (4096, 0, 1, 7837)]
+    geokeys = b"".join(struct.pack("<4H", *k) for k in keys)
+    extra = bytearray(192)
+    extra[2] = 1  # unsigned char
+    extra[4:14] = b"Confidence"
+
+    def record(user, number, data):
+        return struct.pack("<H16sHH32s", 0, user, number, len(data), b"fibreplan test data") + data
+
+    vlrs = record(b"LASF_Projection", 34735, geokeys) + record(b"LASF_Spec", 4, bytes(extra))
+    h = bytearray(375)
+    h[0:4] = b"LASF"
+    h[24:26] = bytes([1, 4])
+    h[26:58] = b"fibreplan".ljust(32, b"\0")
+    h[58:90] = b"invented".ljust(32, b"\0")
+    struct.pack_into("<HHHIIBH", h, 90, 340, 2026, 375, 375 + len(vlrs), 2, 7, 37)
+    struct.pack_into("<6d", h, 131, 0.001, 0.001, 0.001, SCAN_E, SCAN_N, 0.0)
+    struct.pack_into("<6d", h, 179, SCAN_E + SCAN_LEN, SCAN_E, SCAN_N + 3.0, SCAN_N, 102.0, 100.0)
+    return bytes(h) + vlrs
+
+
+def trajectory():
+    """5 Hz along the scan, with the columns 6.0 2.4.2 lists."""
+    head = "gps_seconds,lon,lat,alt,roll,pitch,yaw,heading,positioningMode,solutionType,satellitesRover," \
+           "satellitesValid,PDOP"
+    rows = [head]
+    for i in range(int(SCAN_LEN) + 1):
+        t = 432_000.0 + i * 0.2
+        rows.append(f"{t:.1f},{SCAN_E + i:.3f},{SCAN_N + 1.5:.3f},101.2,0.1,-0.4,90.0,90.0,RTK,fixed,14,12,1.3")
+    return ("\n".join(rows) + "\n").encode()
+
+
+def jpeg(lat=None, lon=None, when=None):
+    """A JPEG of a few bytes: an EXIF with DateTimeOriginal and a GPS position where given."""
+    def ifd(entries, base):
+        """entries: (tag, type, count, value bytes); data that does not fit four bytes goes after the directory."""
+        size = 2 + 12 * len(entries) + 4
+        head, data = struct.pack("<H", len(entries)), b""
+        for tag, kind, count, value in entries:
+            if len(value) <= 4:
+                field = value.ljust(4, b"\0")
+            else:
+                field = struct.pack("<I", base + size + len(data))
+                data += value
+            head += struct.pack("<HHI", tag, kind, count) + field
+        return head + b"\0\0\0\0" + data
+
+    def rationals(v):
+        s = round(v * 360_000)
+        return struct.pack("<6I", s // 360_000, 1, s // 6000 % 60, 1, s % 6000, 100)
+
+    exif_at = 8 + 2 + 12 * 2 + 4
+    exif = ifd([(0x9003, 2, 20, when.encode() + b"\0")] if when else [], exif_at)
+    gps_at = exif_at + len(exif)
+    gps = ifd([(1, 2, 2, b"N\0"), (2, 5, 3, rationals(lat)), (3, 2, 2, b"E\0"), (4, 5, 3, rationals(lon))]
+              if lat is not None else [], gps_at)
+    tiff = b"II*\0" + struct.pack("<I", 8)
+    tiff += ifd([(0x8769, 4, 1, struct.pack("<I", exif_at)), (0x8825, 4, 1, struct.pack("<I", gps_at))], 8)
+    tiff += exif + gps
+    app1 = b"Exif\0\0" + tiff
+    return b"\xff\xd8\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + b"\xff\xda\0\x02\xff\xd9"
+
+
+def delivery():
+    """The dBÜ delivery of one scan (6.0 2.4.1): point cloud, trajectory, mesh with material and texture, photos,
+    vector data."""
+    files = {
+        "scan.las": las(),
+        "trajectory.csv": trajectory(),
+        "scan.obj": b"mtllib scan.mtl\nv 0 0 0\nv 40 0 0\nv 40 3 0\nusemtl ground\nf 1 2 3\n",
+        "scan.mtl": b"newmtl ground\nKd 1 1 1\nmap_Kd scan.jpg\n",
+        "scan.jpg": jpeg(),
+    }
+    # One photo every two metres, as 2.4.2 asks.
+    for i in range(20):
+        lon = SCAN_LON + i * 2 / (111_320 * 0.6293)
+        files[f"photo-{i + 1:02}.jpg"] = jpeg(SCAN_LAT, lon, f"2026:12:11 10:00:{i * 2:02}")
+    vector = feature_collection(
+        [{"e_akte": "EA-0001", "scan_id": "SCAN-1", "zeitstempel": "2026-12-11T10:00:00Z", "bauverfahren": 1,
+          "lagegenauigkeit": 0.05}],
+        lambda i: point((SCAN_LON, SCAN_LAT)),
+    )
+    files["vector.geojson"] = (json.dumps(vector, indent=1) + "\n").encode()
+    return files
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     write_zip(OUT / "plan.zip", files())
@@ -331,6 +449,11 @@ def main():
     write_zip(OUT / "loose-end.zip", loose_end())
     write_zip(OUT / "macos.zip", macos())
     write_zip(OUT / "folders.zip", folders())
+    (OUT / "addresses.csv").write_bytes(addresses_csv())
+    write_zip(OUT / "qgis.zip", qgis())
+    (OUT / "delivery").mkdir(exist_ok=True)
+    for name, data in delivery().items():
+        (OUT / "delivery" / name).write_bytes(data)
     (OUT / "3.2.2.3 Verbindungen.geojson").write_text(json.dumps(geojson(), indent=1, ensure_ascii=False) + "\n")
 
 

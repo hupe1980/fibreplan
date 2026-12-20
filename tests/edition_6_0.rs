@@ -49,12 +49,15 @@ fn the_invented_plan_meets_phases_2_and_4() {
 }
 
 #[test]
-fn phases_1_and_3_have_no_plan() {
-    for (phase, section) in [(Phase::MarketSurvey, "2.3.1"), (Phase::InterimReport, "2.3.3")] {
-        let report = run(&plan(), phase);
-        assert_eq!(rules(&report), [(Rule::NoPlanInPhase, None, vec![])]);
-        assert!(report.findings[0].message.to_string().contains(section));
-    }
+fn phase_1_has_no_plan_and_phase_3_is_the_delivery() {
+    let report = run(&plan(), Phase::MarketSurvey);
+    assert_eq!(rules(&report), [(Rule::NoPlanInPhase, None, vec![])]);
+    assert!(report.findings[0].message.to_string().contains("2.3.1"));
+    // A plan in phase 3: the dBÜ replaces it (2.3.3), and every file of the delivery is missing.
+    let report = run(&plan(), Phase::InterimReport);
+    let warning = report.findings.iter().find(|f| f.rule == Rule::NoPlanInPhase).unwrap();
+    assert!(warning.message.to_string().contains("2.3.3"));
+    assert_eq!(report.errors().filter(|f| f.rule == Rule::FileMissing).count(), 5, "{report}");
 }
 
 #[test]
@@ -175,6 +178,7 @@ fn conditional_fields() {
             (Rule::FieldEmpty, Severity::Warning, "uuid"),
             (Rule::FieldEmpty, Severity::Warning, "mitver_art"),
             (Rule::FieldEmpty, Severity::Warning, "lr_anzahl"),
+            (Rule::NoConnectionPoint, Severity::Warning, "uuid"),
         ],
         "{report}"
     );
@@ -243,9 +247,37 @@ fn addresses_in_the_project_area() {
     let got: Vec<_> = report.findings.iter().map(|f| (f.rule, f.section)).collect();
     assert_eq!(
         got,
-        [(Rule::NotInProjectArea, Some("4.2")), (Rule::NotInProjectArea, Some("4.5"))],
+        [
+            (Rule::NotInProjectArea, Some("4.2")),
+            (Rule::NotInProjectArea, Some("4.5")),
+            // The HÜP/ApL of a2 now names a9: a2 has none.
+            (Rule::NoConnectionPoint, Some("4.1")),
+        ],
         "{report}"
     );
+    assert_eq!(report.findings[2].features[0].id.as_deref(), Some("a2"));
+    // Phase 2 asks the same; phase 3 checks the dBÜ delivery instead.
+    assert!(run(&plan, Phase::Planning).findings.iter().any(|f| f.rule == Rule::NoConnectionPoint));
+}
+
+#[test]
+fn counts() {
+    let report = run(&plan(), Phase::FinalReport);
+    let c = report.counts;
+    assert_eq!(
+        (c.survey_area, c.tender_area, c.end_users, c.connection_points),
+        (None, Some(2), Some(2), Some(2))
+    );
+    assert_eq!(
+        c.line(fibreplan::Lang::En).as_deref(),
+        Some("Counts: Projektgebiet nach Vergabeverfahren 2 addresses, Endverbraucher 2, HÜP/ApL 2")
+    );
+    assert!(
+        report
+            .to_json(fibreplan::Lang::De)
+            .contains(r#""counts":{"connectionPoints":2,"endUsers":2,"surveyArea":null,"tenderArea":2}"#)
+    );
+    assert_eq!(fibreplan::Counts::default().line(fibreplan::Lang::De), None);
 }
 
 #[test]
@@ -273,9 +305,40 @@ fn text_ids_kept_across_phases() {
     let before = plan();
     let mut after = plan();
     set(&mut after, LayerKind::Ducts, 2, "lr_id", Value::text("LR-3a"));
-    let gone = compare(&before, &after, V);
-    assert_eq!(gone.len(), 1);
-    assert_eq!((gone[0].rule, gone[0].features[0].id.as_deref()), (Rule::IdGone, Some("LR-3")));
+    let found = compare(&before, &after, V);
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].rule, found[0].features[0].id.as_deref()), (Rule::IdChanged, Some("LR-3a")));
+    // Removed and nothing at its place: gone.
+    let mut after = plan();
+    layer(&mut after, LayerKind::Ducts).features.remove(2);
+    let found = compare(&before, &after, V);
+    assert_eq!((found[0].rule, found[0].features[0].id.as_deref()), (Rule::IdGone, Some("LR-3")));
+}
+
+#[test]
+fn two_objects_at_one_place_are_not_paired() {
+    // Two HÜP/ApL at one site, both under new ids: which is which cannot be told, so both ids are gone.
+    let mut before = plan();
+    let facilities = layer(&mut before, LayerKind::Facilities);
+    let site = facilities.features.iter().position(|f| f.get("art") == &Value::Integer(16)).unwrap();
+    let twin = facilities.features[site].clone();
+    facilities.features.push(twin);
+    let last = facilities.features.len() - 1;
+    facilities.features[last].set("b_n_id", Value::text("twin"));
+    let mut after = before.clone();
+    set(&mut after, LayerKind::Facilities, site, "b_n_id", Value::text("new-1"));
+    set(&mut after, LayerKind::Facilities, last, "b_n_id", Value::text("new-2"));
+    let found = compare(&before, &after, V);
+    assert!(found.iter().all(|f| f.rule == Rule::IdGone), "{found:?}");
+    assert_eq!(found.iter().map(|f| f.features.len()).sum::<usize>(), 2);
+}
+
+#[test]
+fn a_previous_submission_of_the_other_edition_is_not_compared() {
+    let previous = Plan::from_zip(include_bytes!("data/plan.zip")).unwrap();
+    let found = compare(&previous, &plan(), V);
+    assert_eq!((found.len(), found[0].message.key()), (1, fibreplan::Key::CheckSkippedPrevious));
+    assert!(compare(&Plan::new(), &plan(), V).is_empty());
 }
 
 #[test]

@@ -5,11 +5,11 @@ template = "index.html"
 [extra]
 lang = "en"
 alternates = [{ lang = "en", path = "@/_index.md" }, { lang = "de", path = "@/deutsch.md" }]
-software = "Checks broadband network plans of the German Gigabit funding against the GIS-Nebenbestimmungen 5.1 and 6.0: layers, required fields per phase, values, references, geometry. In the browser without upload, on the command line, or as a Rust library."
+software = "Checks broadband network plans of the German Gigabit funding against the GIS-Nebenbestimmungen 5.1 and 6.0: layers, required fields per phase, values, references, geometry, ids across phases, and the digital construction supervision (dBÜ) of phase 3. In the browser without upload, on the command line, or as a Rust library."
 eyebrow = "Free · open source · nothing uploaded"
 h1 = "Check your network plan"
 h1_accent = "before the Projektträger does"
-lede = "fibreplan checks the Shapefiles or GeoJSON of a funded broadband network against the GIS-Nebenbestimmungen 5.1 and 6.0, for the phase you submit in. Each finding names the layer, the field and the objects, in the words of the text."
+lede = "fibreplan checks the Shapefiles, GeoJSON or CSV of a funded broadband network, and the scans of the digital construction supervision, against the GIS-Nebenbestimmungen 5.1 and 6.0, for the phase you submit in. Each finding names the layer, the field and the objects, in the words of the text."
 sample = "**A report** for edition 6.0, phase 4."
 stats_label = "At a glance"
 steps_title = "Three steps"
@@ -28,7 +28,7 @@ value = "5.1 + 6.0"
 label = "both editions in force, each with its own tables"
 
 [[extra.stats]]
-value = "38"
+value = "50"
 label = "rules, each with its basis in the text"
 
 [[extra.stats]]
@@ -45,7 +45,7 @@ text = "The grant notice names the edition; the phase is the step you submit for
 
 [[extra.steps]]
 title = "Drop the plan"
-text = "A ZIP of Shapefiles or GeoJSON, or the GeoJSON files themselves."
+text = "A ZIP of Shapefiles or GeoJSON, the GeoJSON files themselves, or in 6.0 phase 3 the folder of a scan. Add the previous submission to see ids that changed."
 
 [[extra.steps]]
 title = "Fix what it finds"
@@ -57,7 +57,7 @@ text = "Every error cites a section or table of the GIS-Nebenbestimmungen. What 
 
 [[extra.features]]
 title = "Both editions"
-text = "5.1 with Shapefiles and four phases. 6.0 with GeoJSON in WGS84, five auxiliary tables and their references, and phases 1 and 3 that need no plan."
+text = "5.1 with Shapefiles, the address list as CSV and four phases. 6.0 with GeoJSON in WGS84, five auxiliary tables and their references, and in phase 3 the dBÜ delivery: point cloud, trajectory, mesh, photos, vector data."
 
 [[extra.features]]
 title = "Nothing uploaded"
@@ -96,8 +96,8 @@ q = "Does fibreplan check what the Projektträger's checklist asks about?"
 a = "For edition 5.1, yes: all five anomalies its checklist names, each as a Hinweis with its place. Line ends that touch nothing, several HÜP/ApL at one building, lines off their route, new cables without a duct, and new trenches where a duct already lies. Mark overhead cables in v_a_sonst, as the checklist advises, and they are not asked about."
 
 [[extra.faq]]
-q = "Can I check phase 1 or 3 of edition 6.0?"
-a = "There is no plan file in those phases. Phase 1 is entered on the Projektträger's online platform, and in phase 3 the digital construction supervision (dBÜ) replaces the plan. fibreplan says so in a Hinweis instead of checking."
+q = "Can I check phase 3 of edition 6.0, the digital construction supervision (dBÜ)?"
+a = "Phase 1 is entered on the Projektträger's online platform: there is no file, and fibreplan says so in a Hinweis. In phase 3 the digital construction supervision (dBÜ) replaces the plan, and fibreplan checks its delivery: point cloud, trajectory, mesh, photos and vector data of each scan."
 
 [[extra.faq]]
 q = "Why is a .cpg file a Fehler under 5.1?"

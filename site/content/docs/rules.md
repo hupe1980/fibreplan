@@ -16,16 +16,18 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 
 | Rule | 5.1 | 6.0 | Basis |
 |---|---|---|---|
-| `NoPlanInPhase` | – | Hinweis | 6.0 2.3.1 and 2.3.3: phase 1 is entered on the online platform, phase 3 is the digital construction supervision; a plan is not required |
-| `TooLarge` | Fehler | Fehler | 200 MByte (5.1 1.2), 250 MByte (6.0 2.2), unless agreed with the Projektträger |
-| `WrongFormat` | – | Fehler | 6.0 2.2: GeoJSON only |
+| `NoPlanInPhase` | – | Hinweis | 6.0 2.3.1 and 2.3.3: phase 1 is entered on the online platform; in phase 3 the [dBÜ delivery](#digital-construction-supervision) is checked instead of a plan |
+| `TooLarge` | Fehler | Fehler | 200 MByte (5.1 1.2), 250 MByte (6.0 2.2), unless agreed with the Projektträger; a photo of the dBÜ at most 10 MByte (6.0 2.4.2) |
+| `WrongFormat` | Fehler | Fehler | 6.0 2.2: GeoJSON only, so a Shapefile or a CSV is an error; 5.1 3.1.1: the CSV is the form of phase 1 only; a dBÜ photo is a JPEG (6.0 2.4.2) |
 | `ExtraFile` | Fehler | Hinweis | 5.1 1.2: "In diesem Archiv dürfen sich keine weiteren Dateien befinden"; 6.0 has no such rule. One finding names the files (`.cpg`, `.qmd`, `.sbn`, `.shp.xml`), another the macOS copies (`__MACOSX`, `._*`). A `.cpg` is still used to read the text |
 | `PartMissing` | Fehler | – | 5.1 1.2: a Shapefile is SHP, SHX, DBF and PRJ |
 | `Unreadable` | Fehler | Fehler | the file cannot be read as the format it claims |
 | `WrongCrs` | Fehler | Fehler | ETRS89, EPSG:4258 (5.1 1.2); WGS84, EPSG:4326 (6.0 2.2) |
-| `CrsNotStated` | Hinweis | – | no PRJ or `crs`: the system cannot be confirmed. GeoJSON in 6.0 is WGS84 by definition |
+| `CrsNotStated` | Hinweis | Hinweis | no PRJ or `crs`: the system cannot be confirmed. GeoJSON in 6.0 is WGS84 by definition; a 5.1 GeoJSON without `crs` is WGS84 by RFC 7946 and named so. In 6.0 only a point cloud that states no system |
 | `OutsideGermany` | Fehler / Hinweis | Fehler / Hinweis | a Fehler when positions are no degrees (nearly always metres: not the required system); a Hinweis for degrees outside Germany |
 | `OtherEdition` | Hinweis | Hinweis | no layer fits the edition checked but the other edition's do: check the edition in the funding decision |
+| `CoordinatesSwapped` | Hinweis | – | a CSV whose `x` looks like a longitude and `y` like a latitude: the table of 3.1.1 gives `x` as latitude |
+| `Encoding` | Hinweis | – | a CSV that is not UTF-8, read as Windows-1252 |
 
 ## Layers and fields
 
@@ -51,7 +53,9 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 | `NotAssigned` | – | Hinweis | a connection in no duct and no trench, or a duct in no trench and no outer duct: implied by 4.7, 4.8, 4.10 and 4.12 |
 | `NotInProjectArea` | – | Hinweis | the `uuid` of an HÜP/ApL or end user is no address of 4.1 |
 | `CableInTrenchAndDuct` | – | Hinweis | a connection in both 4.7 Trasse_Verbindung and 4.12 Verbindung_Leerrohr: 4.7 "ist nicht für Kabel zu verwenden, die innerhalb eines Leerrohres geführt werden" (2.5.4); a cable may run partly in a duct |
-| `IdGone` | Hinweis | Hinweis | an id of the previous submission is gone: ids stay for the same object (5.1 3.2, 6.0 2.3). Only with `--before` |
+| `IdGone` | Hinweis | Hinweis | an id of the previous submission is gone: ids stay for the same object (5.1 3.2, 6.0 2.3). Only with a previous submission |
+| `IdChanged` | Hinweis | Hinweis | an object of the previous submission at the same place under another id: the old and the new id. Paired only when one object each stands there |
+| `NoConnectionPoint` | – | Hinweis | an address of 4.1 that no HÜP/ApL (4.4, art 16) names by `uuid`, in phases 2 and 4 |
 
 ## Geometry
 
@@ -68,125 +72,52 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 | `NotAlongRoute` | Hinweis | – | a connection along no duct or trench, or a duct along no trench: an offset between the layers (checklist) |
 | `NoDuct` | Hinweis | – | a new connection (`zustand` 1) along no duct (checklist); not for radio links (`verb_art` 4) or overhead cables, marked in `v_a_sonst` (*oberirdisch*, *Freileitung*) or by a trench with `verfahren` 10. 6.0 allows cables in trenches (2.5.4) |
 | `TrenchOverExistingDuct` | Hinweis | – | Trassenbau along an existing duct (`zustand` 1, 3 or 4) with no new duct beside it: the trench is not needed, or the duct is not existing (checklist) |
-| `CheckSkipped` | Hinweis | Hinweis | a plan too large for a check that compares lines: the check is named as left out, never silently passed |
+| `CheckSkipped` | Hinweis | Hinweis | a check that cannot run is named as left out, never silently passed: a plan too large for comparing lines, a trajectory not in UTM, a previous submission of the other edition |
 
 "The same place" is within 2 m. A line runs along another within 5 m and leaves it when more than 10 m and 20 % of it
 do. Lengths are measured on the GRS 80 ellipsoid. Findings about a place (`LooseEnd`, `HousingMissing`,
 `SeveralConnectionPoints`, `NotAlongRoute`, `NoDuct`, `TrenchOverExistingDuct`, `OutsideGermany`) show in the text
 where they are: the loose end, the point, where the line leaves its route. The JSON and the
 [findings GeoJSON](@/docs/command-line.md#findings-in-a-gis) carry the position of every object with a geometry.
+## Digital construction supervision
+
+In 6.0 phase 3 the plan is not updated; the delivery of the digital construction supervision (dBÜ, 2.4) is checked
+instead. fibreplan reads what a file proves about itself: the header of a point cloud, the columns and times of the
+trajectory, the materials of a mesh, the EXIF of a photo, the properties of the vector data. Whether the scan is as
+accurate as stated stays the surveyor's word. Only the first MByte of a point cloud or mesh is read, so a delivery of
+gigabytes is checked in moments.
+
+| Rule | 6.0 | Basis |
+|---|---|---|
+| `FileMissing` | Fehler | 2.4.1: a point cloud (LAS/LAZ), a trajectory (CSV), a mesh (OBJ) with its MTL and textures, photos (JPEG) and the vector data (GeoJSON) |
+| `PointCloudField` | Fehler / Hinweis | 2.4.2: GPS time and RGB, by the point format of the LAS header; confidence where the sensor gives it (a Hinweis) |
+| `WrongCrs` | Fehler | 2.4.2: point cloud and trajectory in ETRS89 / UTM, EPSG:25832 or 25833 |
+| `HeightSystem` | Fehler / Hinweis | 2.4.2: heights in DHHN2016; a Hinweis when the point cloud states no height system |
+| `FieldMissing` | Fehler | 2.4.2: the trajectory's columns (position, time, attitude, positioning mode, solution, satellites, DOP); the vector data's E-Akte, Scan-ID, origin, Zeitstempel, Bauverfahren, Lagegenauigkeit |
+| `RecordingRate` | Fehler / Hinweis | 2.4.2: at least 5 Hz; a gap (over 0.4 s and twice the usual step) or a time going back is a Hinweis |
+| `ScanLength` | Fehler / Hinweis | 2.4.2: 2 to 100 m per scan. Start to end over 100 m or an extent under 2 m is a Fehler; a path over 100 m that ends within 100 m a Hinweis |
+| `ExifMissing` | Fehler | 2.4.2: each photo carries its time and position in EXIF |
+| `FewPhotos` | Hinweis | 2.4.2 asks for photos about every two metres; named when there are fewer than one per 4 m of path |
+| `AccuracyTooLow` | Fehler | 2.4.2: positional accuracy of 10 cm or better, as the vector data state it |
+| `OutsideGermany` | Fehler / Hinweis | the origin of a scan or a photo's position outside Germany |
+| `ExtraFile` | Hinweis | dBÜ files outside 6.0 phase 3 are not checked |
+
 ## Message keys
 
 Each finding carries a `key`, the `values` that fill its text, and the `message` in German or English. The key is
 the rule's name, with a variant after a dot where the rule has several texts; it is stable, so a program can switch
 on it. German is the wording of the GIS-Nebenbestimmungen; English keeps their names (layer titles, field names,
-codes, *HÜP/ApL*, phase names). The English text is shown, with values in *italics*.
+codes, *HÜP/ApL*, phase names). [Every key](@/docs/keys.md) is listed with its values, both texts and the plan that
+provokes it: the list is written by a test that provokes each key, so it cannot fall behind.
 
 Values: text for ids, fields, files, coordinate systems and sections; whole numbers for codes, counts, MByte, lines
-and columns; numbers in metres (`given`, `drawn`, `expected`; `null` when not finite); arrays for `files` and
-`parts`; the phase as its number; `target`, `expected` and `found` (reader) as an id such as `duct` or `string`.
-
-| Key | Values | English |
-|---|---|---|
-| `NoPlanInPhase.marketSurvey` | – | in phase 1 the data are entered on the online platform of the Projektträger (2.3.1); no network plan is submitted |
-| `NoPlanInPhase.construction` | – | in phase 3 the digital construction supervision (dBÜ) replaces updating the network plan (2.3.3); its data go through the TKU interface |
-| `TooLarge` | `size`, `limit` | submission of *size* MByte, *limit* MByte allowed |
-| `WrongFormat` | – | Shapefile, only GeoJSON is allowed (2.2) |
-| `ExtraFile` | `files` | the archive must hold no other files (1.2): *files* |
-| `ExtraFile.unchecked` | `files` | other files in the archive, not checked: *files* |
-| `ExtraFile.macos` | – | the archive must hold no other files (1.2): macOS metadata (__MACOSX, ._*, .DS_Store), made when packing on a Mac |
-| `ExtraFile.macosUnchecked` | – | other files in the archive, not checked: macOS metadata (__MACOSX, ._*, .DS_Store), made when packing on a Mac |
-| `PartMissing` | `parts` | *parts* missing |
-| `WrongCrs` | `crs`, `required` | coordinate reference system *crs*, *required* is required |
-| `CrsNotStated` | – | no coordinate reference system stated |
-| `OutsideGermany.metres` | `crs`, `section` | no longitude and latitude (rather metres): degrees in *crs* are required (*section*) |
-| `OutsideGermany` | – | coordinates outside Germany |
-| `OtherEdition` | `other`, `edition` | the layers fit version *other* of the GIS-Nebenbestimmungen, checked against version *edition* |
-| `UnknownLayer` | `edition` | matches no layer of the GIS-Nebenbestimmungen *edition* |
-| `DuplicateLayer` | – | layer present more than once |
-| `LayerMissing` | `phase` | missing; to be submitted for *phase* |
-| `FieldMissing` | `phase` | required field for *phase* |
-| `FieldEmpty` | – | required field empty: allowed only in exceptional cases |
-| `FieldEmpty.null` | – | required field empty: null allowed only in exceptional cases (2.2) |
-| `FieldEmpty.if` | `other`, `value` | with *other* *value*, required field empty: allowed only in exceptional cases |
-| `FieldEmpty.ifNull` | `other`, `value` | with *other* *value*, required field empty: null allowed only in exceptional cases (2.2) |
-| `ExplanationMissing` | `other`, `value` | with *other* *value* (Sonstige), state what it is |
-| `WrongType.integer` | – | not a whole number |
-| `WrongType.number` | – | not a number |
-| `WrongType.text` | – | text expected, number found (leading zeros are lost) |
-| `ValueNotAllowed` | `value` | value *value* not allowed |
-| `DuplicateId` | `field`, `id` | *field* *id* given more than once |
-| `NoGeometry` | – | object without geometry |
-| `WrongGeometry.point` | – | point layer, but no point geometry |
-| `WrongGeometry.line` | – | line layer, but no line geometry |
-| `InvalidGeometry.onePoint` | – | line of a single point |
-| `InvalidGeometry.emptyPoint` | – | point without coordinates |
-| `WrongGeometry.multiPoint` | – | several points in one object |
-| `InvalidGeometry.notFinite` | – | coordinate is not a finite number |
-| `UnknownReference` | `field`, `id`, `target`, `idField` | *field* *id*: *target* with this *idField* |
-| `UnknownReference.idTech` | `field`, `id`, `target`, `idField` | *field* *id*: *target* with this *idField* (not fed by another: -1) |
-| `UnexpectedReference` | `art` | id_netze refers to art *art*, expected is HÜP/ApL (16), GF-Vt (14) or GF-HVt (12) |
-| `UnexpectedReference.empty` | – | id_netze refers to an empty art, expected is HÜP/ApL (16), GF-Vt (14) or GF-HVt (12) |
-| `ReferenceCycle` | `field` | *field* runs in a circle |
-| `ReferenceCycle.feeding` | `field` | *field* runs in a circle: who feeds whom (Mitversorgung) must be shown unambiguously (2.5.3) |
-| `ReferenceCycle.nesting` | `field` | *field* runs in a circle: which duct is pulled into which must be unambiguous (2.5.4) |
-| `NotAssigned.connection` | – | assigned neither to a duct (Verbindung_Leerrohr) nor to a trench section (Trasse_Verbindung) |
-| `NotAssigned.duct` | – | assigned neither to a trench section (Trasse_Leerrohr) nor to an outer duct (Leerrohr_Leerrohr) |
-| `NotInProjectArea` | – | no address in Projektgebiet nach Vergabeverfahren |
-| `CableInTrenchAndDuct` | – | connection also in Verbindung_Leerrohr: Trasse_Verbindung is not for cables in a duct (2.5.4) |
-| `LengthTooShort` | `given`, `drawn` | *given* m, shorter than the line of *drawn* m |
-| `LengthTooShort.times` | `given`, `drawn`, `times`, `expected` | *given* m, the line of *drawn* m times anzahl *times* gives *expected* m |
-| `ReserveTooLarge.fibres` | `reserve`, `all` | reserve *reserve* larger than anzahl_f_a *all* |
-| `ReserveTooLarge.ducts` | `reserve`, `all` | reserve *reserve* larger than lr_anzahl times anzahl (*all*) |
-| `LooseEnd` | – | line end without a point of Bauten und Netztechnik and without a link to another line |
-| `HousingMissing` | `art` | Netzverteiler without a housing (art *art*) at the same site |
-| `SeveralConnectionPoints` | `art` | several HÜP/ApL (art *art*) at the same site |
-| `NotAlongRoute` | – | does not run along a duct or trench section (clear offset) |
-| `NotAlongRoute.duct` | – | does not run along a trench section (clear offset) |
-| `NoDuct` | – | new connection (zustand 1) without a duct; if laid overhead, say so in v_a_sonst |
-| `TrenchOverExistingDuct` | – | Trassenbau along a duct present before the build-out (zustand 1, 3 or 4) without a new duct |
-| `CheckSkipped.pieces` | `pieces` | position relative to trenches and ducts not checked: more than *pieces* line pieces |
-| `CheckSkipped.work` | – | position relative to trenches and ducts not fully checked: network too large for this check |
-| `IdGone` | – | in the previous submission, gone now |
-
-Reader errors, in an `Unreadable` finding or as the error of a file that cannot be added:
-
-| Key | Values | English |
-|---|---|---|
-| `Unreadable.shapefilePart` | – | part of a Shapefile; all its parts belong together in one ZIP archive (5.1 1.2) |
-| `Unreadable.shpDbfCount` | `shapes`, `records` | SHP with *shapes* objects, DBF with *records* records |
-| `Unreadable.shpTooShort` | – | SHP file too short |
-| `Unreadable.shpNegativeCount` | – | SHP file: negative count |
-| `Unreadable.notShp` | – | not an SHP file |
-| `Unreadable.shpPartOrder` | – | SHP file: parts in the wrong order |
-| `Unreadable.shpShapeType` | `type` | SHP file: shape type *type* is not supported |
-| `Unreadable.dbfTooShort` | – | DBF file too short |
-| `Unreadable.dbfRecordLength` | – | DBF file: record length does not fit the fields |
-| `Unreadable.zipTooLarge` | `limit` | archive larger than *limit* unpacked, rest not read |
-| `Unreadable.zipBroken` | – | ZIP archive damaged |
-| `Unreadable.notZip` | – | not a ZIP file |
-| `Unreadable.zip64` | – | ZIP64 is not supported |
-| `Unreadable.zipEncrypted` | `entry` | *entry*: encrypted |
-| `Unreadable.zipInflate` | – | cannot be unpacked |
-| `Unreadable.zipMethod` | `method` | compression *method* is not supported |
-| `Unreadable.zipLength` | – | length does not match |
-| `Unreadable.geojsonLines` | – | GeoJSON line by line (one object per line): the geometry types get lost, a FeatureCollection is required |
-| `Unreadable.geojsonFeature` | – | a single Feature, a FeatureCollection is required |
-| `Unreadable.geojsonNoCollection` | – | not a FeatureCollection |
-| `Unreadable.jsonEnd` | `line`, `column` | not valid GeoJSON: the file ends inside the JSON (line *line*, column *column*) |
-| `Unreadable.jsonSyntax` | `line`, `column` | not valid GeoJSON: no JSON at this point (line *line*, column *column*) |
-| `Unreadable.jsonType` | `expected`, `found`, `line`, `column` | not valid GeoJSON: *expected* expected, found: *found* (line *line*, column *column*) |
-| `Unreadable.jsonTypeValue` | `expected`, `found`, `value`, `line`, `column` | not valid GeoJSON: *expected* expected, found: *found* *value* (line *line*, column *column*) |
-| `Unreadable.json` | `detail`, `line`, `column` | not valid GeoJSON: *detail* (line *line*, column *column*) |
-| `Unreadable.geometryType` | `object`, `type`, `line`, `column` | not valid GeoJSON: object *object*: geometry type "*type*" is not supported (line *line*, column *column*) |
-| `Unreadable.coordinatesNotList` | `object`, `line`, `column` | not valid GeoJSON: object *object*: coordinates is not a list (line *line*, column *column*) |
-| `Unreadable.coordinateNotNumber` | `object`, `line`, `column` | not valid GeoJSON: object *object*: a coordinate is not a number (line *line*, column *column*) |
-| `Unreadable.positionTooShort` | `object`, `line`, `column` | not valid GeoJSON: object *object*: position with fewer than two coordinates (line *line*, column *column*) |
+and columns; numbers in metres (`given`, `drawn`, `expected`, `distance`, `extent`, `length`; `null` when not
+finite) and in Hz (`rate`) or seconds (`gap`, `time`); arrays for `files` and `parts`; the phase as its number;
+`target`, `expected` and `found` (reader) as an id such as `duct` or `string`.
 
 ## What is not checked
 
 - That ids start at 1 or count up without gaps: the checklist says they need not.
-- The CSV form of phase 1 in 5.1: the online platform produces it.
-- The point clouds, meshes and photos of the digital construction supervision (6.0 2.4): they go through the TKU
-  interface, not into the plan.
+- The accuracy of a scan beyond what its files state, and the points, faces and pixels themselves: only headers,
+  columns and metadata are read.
 - Whether the network reaches every end user from the PoP, and whether an address exists in an address register.

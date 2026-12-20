@@ -442,6 +442,10 @@ pre.install code::before { content: "$ "; color: var(--fg-faint); }
 .drop span { color: var(--fg-muted); font-size: 0.9rem; }
 .drop .files { color: var(--fg); font-family: var(--mono); font-size: 0.84rem; overflow-wrap: anywhere; }
 .private { margin: 0; font-size: 0.88rem; color: var(--fg-muted); }
+.before summary { cursor: pointer; font-weight: 650; font-size: 0.94rem; }
+.before label { display: grid; gap: 0.35rem; margin: 0.6rem 0 0; font-size: 0.9rem; color: var(--fg-muted); }
+.before .files { font-family: var(--mono); font-size: 0.84rem; overflow-wrap: anywhere; }
+.counts { margin: 0.3rem 0 0; color: var(--fg-muted); }
 .checker button[type=submit] { justify-self: start; font: inherit; cursor: pointer; }
 .checker button[disabled] { opacity: 0.6; cursor: progress; }
 #result { margin: 2.5rem 0 0; }

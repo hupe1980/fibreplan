@@ -13,7 +13,9 @@ edition = "Version der GIS-Nebenbestimmungen"
 choose = "bitte wählen"
 v51 = "Shapefile oder GeoJSON, ETRS89"
 drop = "Netzplan hierher ziehen"
-drop_hint = "oder klicken: ein ZIP (Shapefiles oder GeoJSON) oder mehrere GeoJSON-Dateien; Shapefiles nur im ZIP"
+drop_hint = "oder klicken: ein ZIP (Shapefiles oder GeoJSON), GeoJSON-Dateien, die Adressliste als CSV (5.1 Phase 1) oder in 6.0 Phase 3 die Dateien der digitalen Bauüberwachung, auch als Ordner"
+before = "Vorherige Einreichung (optional)"
+before_hint = "Der Netzplan der vorigen Phase: geänderte und weggefallene ids werden genannt"
 private = "Die Dateien verlassen diesen Browser nicht: geprüft wird mit WebAssembly auf diesem Gerät, das Modul kann nichts senden, und die Seite darf keine Verbindung zu einem anderen Server aufbauen."
 check = "Prüfen"
 report = "Bericht als JSON"
@@ -23,7 +25,7 @@ findings_file = "fibreplan-befunde.geojson"
 note = "Der Bericht sagt nicht, dass ein Netzplan angenommen wird: das entscheidet der Projektträger. Fehler verletzen eine Regel der GIS-Nebenbestimmungen; Hinweise nennen, wonach Prüfer häufig fragen."
 noscript = "Die Prüfung im Browser braucht JavaScript und WebAssembly. Ohne beides:"
 command_line = "die Kommandozeile"
-features = ["GIS-Nebenbestimmungen 5.1 und 6.0, je Phase", "Pflichtfelder, Werte, Hilfstabellen und Referenzen", "Geometrie und Koordinatenreferenzsystem", "Befunde als GeoJSON für QGIS", "Befunde auf Deutsch oder Englisch", "ohne Upload: Prüfung im Browser"]
+features = ["GIS-Nebenbestimmungen 5.1 und 6.0, je Phase", "Pflichtfelder, Werte, Hilfstabellen und Referenzen", "Geometrie und Koordinatenreferenzsystem", "Befunde als GeoJSON für QGIS", "Digitale Bauüberwachung (dBÜ) in Phase 3", "ids über die Phasen", "Befunde auf Deutsch oder Englisch", "ohne Upload: Prüfung im Browser"]
 +++
 
 ## Was geprüft wird

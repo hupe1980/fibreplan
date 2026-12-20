@@ -18,10 +18,10 @@ fn stdout(output: &Output) -> String {
 fn exit_codes() {
     let clean = fibreplan(&["-e", "6.0", "-p", "4", "tests/data/plan-6.0.zip"]);
     assert_eq!(clean.status.code(), Some(0), "{}", stdout(&clean));
-    // 6.0 phase 3 needs no plan (2.3.3): a warning that says where the data goes.
+    // 6.0 phase 3 checks the dBÜ delivery (2.3.3): a plan alone is a warning, and the delivery's files are missing.
     let no_plan = fibreplan(&["--edition", "6.0", "--phase", "3", "tests/data/plan-6.0.zip"]);
-    assert_eq!(no_plan.status.code(), Some(0));
-    assert!(stdout(&no_plan).contains("dBÜ"));
+    assert_eq!(no_plan.status.code(), Some(1));
+    assert!(stdout(&no_plan).contains("dBÜ") && stdout(&no_plan).contains("Pflichtdatei fehlt: Punktwolke"));
     let errors = fibreplan(&["--edition=5.1", "--phase=2", "tests/data/incomplete.zip"]);
     assert_eq!(errors.status.code(), Some(1));
     for usage in [
@@ -143,4 +143,18 @@ fn english_on_request() {
     let wrong = fibreplan(&["-e", "5.1", "-p", "2", "--lang", "fr", "tests/data/plan.zip"]);
     assert_eq!(wrong.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("unknown language \"fr\": de or en"));
+}
+
+#[test]
+fn a_folder_is_its_files() {
+    let output = fibreplan(&["-e", "6.0", "-p", "3", "tests/data/delivery"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    assert_eq!(stdout(&output), "GIS-NB 6.0, Phase 3 (Zwischennachweis): 0 Fehler, 0 Hinweise\n");
+    let output = fibreplan(&["-e", "5.1", "-p", "1", "--lang", "en", "tests/data/addresses.csv"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        stdout(&output).contains("Counts: Projektgebiet nach Markterkundungsverfahren 2 addresses"),
+        "{}",
+        stdout(&output)
+    );
 }

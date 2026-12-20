@@ -1,0 +1,22 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "e_akte": "EA-0001",
+    "scan_id": "SCAN-1",
+    "zeitstempel": "2026-12-11T10:00:00Z",
+    "bauverfahren": 1,
+    "lagegenauigkeit": 0.05
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     9.495,
+     51.001
+    ]
+   }
+  }
+ ]
+}

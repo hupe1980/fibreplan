@@ -110,15 +110,13 @@ fn every_key_reads_in_both_languages() {
     }
 }
 
+/// Every rule has a row on the rules page; every key is in the generated table (tests/keys.rs).
 #[test]
-fn every_key_is_documented() {
+fn every_rule_is_documented() {
     let rules = include_str!("../site/content/docs/rules.md");
     for key in Key::ALL {
-        assert!(
-            rules.contains(&format!("`{}`", key.name())),
-            "{} is not in site/content/docs/rules.md",
-            key.name()
-        );
+        let rule = format!("{:?}", key.rule());
+        assert!(rules.contains(&format!("| `{rule}` |")), "{rule} is not in site/content/docs/rules.md");
     }
 }
 

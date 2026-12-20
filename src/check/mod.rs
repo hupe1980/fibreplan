@@ -7,11 +7,14 @@ use crate::geo;
 use crate::plan::{Coord, Crs, Feature, Format, Geometry, Layer, Plan, Value};
 use crate::spec::{Edition, FieldType, LayerKind, Need, Phase, Shape};
 
+mod counts;
+mod delivery;
 mod json;
 mod message;
 mod network;
 mod relations;
 
+pub use counts::Counts;
 pub use message::{Arg, Key, Lang, Message, Term};
 pub(crate) use message::{json as json_terms, targets};
 pub use network::SAME_PLACE;
@@ -130,6 +133,30 @@ pub enum Rule {
     CheckSkipped,
     /// An id of the previous submission is gone. Warning.
     IdGone,
+    /// An object of the previous submission is at the same place under another id (6.0 2.3, 2.5.2). Warning.
+    IdChanged,
+    /// A required file of the dBÜ delivery is missing, or a file the mesh names (6.0 2.4.2).
+    FileMissing,
+    /// The point format lacks GPS time or RGB, or no dimension holds a confidence value (6.0 2.4.2).
+    PointCloudField,
+    /// The point cloud states another height system than DHHN2016, or none (6.0 2.4.2).
+    HeightSystem,
+    /// The trajectory records at less than 5 Hz, has gaps, or its time runs backwards (6.0 2.4.2).
+    RecordingRate,
+    /// A scan shorter than 2 m or longer than 100 m (6.0 2.4.2).
+    ScanLength,
+    /// A photo's EXIF lacks the time of capture or the position (6.0 2.4.2).
+    ExifMissing,
+    /// Far fewer photos than about one every two metres (6.0 2.4.2). Warning.
+    FewPhotos,
+    /// A stated positional accuracy over 0.10 m (6.0 2.4.2).
+    AccuracyTooLow,
+    /// `x` and `y` of a CSV the other way round (5.1 3.1.1). Warning.
+    CoordinatesSwapped,
+    /// A CSV not in UTF-8. Warning.
+    Encoding,
+    /// An address of the project area that no HÜP/ApL names by `uuid` (6.0). Warning.
+    NoConnectionPoint,
 }
 
 impl Rule {
@@ -153,7 +180,12 @@ impl Rule {
             | NoDuct
             | TrenchOverExistingDuct
             | CheckSkipped
-            | IdGone => Severity::Warning,
+            | IdGone
+            | IdChanged
+            | FewPhotos
+            | CoordinatesSwapped
+            | Encoding
+            | NoConnectionPoint => Severity::Warning,
             LengthTooShort | ExtraFile if edition == Edition::V6_0 => Severity::Warning,
             _ => Severity::Error,
         }
@@ -171,6 +203,8 @@ impl Rule {
                 | NoDuct
                 | TrenchOverExistingDuct
                 | OutsideGermany
+                | IdChanged
+                | NoConnectionPoint
         )
     }
 }
@@ -337,6 +371,8 @@ pub struct Report {
     /// The findings: errors first, then warnings; each in the order of the files and layers. A hint that the plan
     /// belongs to the other edition ([`Rule::OtherEdition`]) opens the list: it explains the errors that follow.
     pub findings: Vec<Finding>,
+    /// Addresses, end users and HÜP/ApL, to compare with the financial plan.
+    pub counts: Counts,
 }
 
 impl Report {
@@ -401,6 +437,9 @@ struct Text<'a> {
 impl fmt::Display for Text<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "{}", self.report.summary(self.lang))?;
+        if let Some(line) = self.report.counts.line(self.lang) {
+            writeln!(f, "{line}")?;
+        }
         for finding in &self.report.findings {
             writeln!(f, "{}", finding.display(self.lang))?;
         }
@@ -454,7 +493,7 @@ impl Findings {
     fn into_report(self, edition: Edition, phase: Phase) -> Report {
         let mut findings = self.list;
         findings.sort_by_key(order);
-        Report { edition, phase, findings }
+        Report { edition, phase, findings, counts: Counts::default() }
     }
 }
 
@@ -545,13 +584,24 @@ pub(crate) fn id_key(value: &Value) -> Option<String> {
 /// A plan that cannot be read is a report with findings, never a panic.
 pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
     let mut out = Findings::new();
-    if !edition.has_plan(phase) {
-        let key = match phase {
-            Phase::MarketSurvey => Key::NoPlanInPhaseMarketSurvey,
-            _ => Key::NoPlanInPhaseConstruction,
-        };
-        out.push(Finding::new(Message::new(key)).warning());
+    if edition == Edition::V6_0 && phase == Phase::InterimReport {
+        // The dBÜ replaces the plan (2.3.3): its delivery is checked; GeoJSON that is no layer of the plan is its
+        // vector data.
+        let (network, vector): (Vec<&Layer>, Vec<&Layer>) =
+            plan.layers.iter().partition(|l| l.kind(edition).is_some());
+        if !network.is_empty() {
+            out.push(Finding::new(Message::new(Key::NoPlanInPhaseConstruction)).warning());
+        }
+        delivery::check(&plan.delivery, &vector, &mut out);
         return out.into_report(edition, phase);
+    }
+    if !edition.has_plan(phase) {
+        out.push(Finding::new(Message::new(Key::NoPlanInPhaseMarketSurvey)).warning());
+        return out.into_report(edition, phase);
+    }
+    if !plan.delivery.is_empty() {
+        let files = Arg::Names(plan.delivery.files());
+        out.push(Finding::new(Message::new(Key::ExtraFileDelivery).with("files", files)).warning());
     }
     for finding in extra_files(plan, edition) {
         out.push(finding);
@@ -606,8 +656,19 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
             continue;
         };
         let at = At::new(layer, kind, edition);
-        if edition == Edition::V6_0 && layer.format == Format::Shapefile {
-            out.push(at.finding(None, None, Message::new(Key::WrongFormat)));
+        match (edition, layer.format) {
+            (Edition::V6_0, Format::Shapefile) => out.push(at.finding(
+                None,
+                None,
+                Message::new(Key::WrongFormat).text_value("format", "Shapefile"),
+            )),
+            (Edition::V6_0, Format::Csv) => {
+                out.push(at.finding(None, None, Message::new(Key::WrongFormat).text_value("format", "CSV")))
+            }
+            (Edition::V5_1, Format::Csv) if phase != Phase::MarketSurvey => {
+                out.push(at.finding(None, None, Message::new(Key::WrongFormatCsvPhase)))
+            }
+            _ => {}
         }
         if layers.contains_key(&kind) {
             out.push(at.finding(None, None, Message::new(Key::DuplicateLayer)));
@@ -619,7 +680,10 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
     missing_layers(&layers, edition, phase, &mut out);
     relations::check(&layers, edition, &mut out);
     network::check(&layers, edition, &mut out);
-    out.into_report(edition, phase)
+    counts::without_connection_point(&layers, edition, phase, &mut out);
+    let mut report = out.into_report(edition, phase);
+    report.counts = counts::counts(&layers);
+    report
 }
 
 /// The files of the archives that belong to no layer, and macOS metadata, a cause of its own: an error in 5.1 (1.2),
@@ -659,7 +723,12 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
         let wrong = match (edition, &layer.crs) {
             (Edition::V5_1, Crs::Etrs89) | (Edition::V6_0, Crs::Wgs84 | Crs::Unstated) => None,
             (Edition::V5_1, Crs::Unstated) => {
-                out.push(at.finding(None, None, Message::new(Key::CrsNotStated)));
+                // GeoJSON without `crs` means WGS84 (RFC 7946), as QGIS and GDAL write it with RFC7946=YES.
+                let key = match layer.format {
+                    Format::GeoJson => Key::CrsNotStatedRfc7946,
+                    _ => Key::CrsNotStated,
+                };
+                out.push(at.finding(None, None, Message::new(key)));
                 None
             }
             (_, Crs::Etrs89) => Some("ETRS89 (EPSG:4258)".to_string()),
@@ -689,7 +758,7 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
     for field in fields {
         if knows_fields
             && field.required_in(phase)
-            && field.need != Need::CsvOnly
+            && (field.need != Need::CsvOnly || layer.format == Format::Csv)
             && !(conditional(field.need) && !schema)
             && !layer.has(field.name)
         {

@@ -120,3 +120,94 @@ pub fn shp_line_claiming(points: i32) -> Vec<u8> {
 
 pub const PRJ: &[u8] =
     br#"GEOGCS["GCS_ETRS_1989",DATUM["D_ETRS_1989",SPHEROID["GRS_1980",6378137.0,298.257222101]]]"#;
+
+/// A JPEG of a few bytes with an EXIF: DateTimeOriginal if `time`, a GPS position (latitude, longitude) if given, and
+/// always an owner (Artist "Ann Owner") and a body serial number "SN-4711", which no report may carry.
+pub fn jpeg(time: bool, position: Option<(f64, f64)>) -> Vec<u8> {
+    // A directory of (tag, type, count, value); a value longer than four bytes goes right after the directory.
+    fn ifd(entries: &[(u16, u16, u32, Vec<u8>)], base: u32) -> Vec<u8> {
+        let size = 2 + 12 * entries.len() as u32 + 4;
+        let (mut head, mut data) = ((entries.len() as u16).to_le_bytes().to_vec(), Vec::new());
+        for (tag, kind, count, value) in entries {
+            head.extend_from_slice(&tag.to_le_bytes());
+            head.extend_from_slice(&kind.to_le_bytes());
+            head.extend_from_slice(&count.to_le_bytes());
+            if value.len() <= 4 {
+                let mut field = value.clone();
+                field.resize(4, 0);
+                head.extend_from_slice(&field);
+            } else {
+                head.extend_from_slice(&(base + size + data.len() as u32).to_le_bytes());
+                data.extend_from_slice(value);
+            }
+        }
+        head.extend_from_slice(&[0; 4]);
+        head.extend_from_slice(&data);
+        head
+    }
+    let rationals = |v: f64| {
+        let s = (v * 360_000.0).round() as u32;
+        [s / 360_000, 1, s / 6000 % 60, 1, s % 6000, 100]
+            .iter()
+            .flat_map(|n| n.to_le_bytes())
+            .collect::<Vec<u8>>()
+    };
+    let owner = b"Ann Owner\0".to_vec();
+    let exif_at = 8 + 2 + 12 * 3 + 4 + owner.len() as u32;
+    let when = b"2026:12:11 10:00:00\0".to_vec();
+    let mut entries = vec![(0xA431, 2, 8, b"SN-4711\0".to_vec())];
+    if time {
+        entries.push((0x9003, 2, 20, when));
+    }
+    let exif = ifd(&entries, exif_at);
+    let gps_at = exif_at + exif.len() as u32;
+    let gps = match position {
+        Some((lat, lon)) => ifd(
+            &[
+                (1, 2, 2, b"N\0".to_vec()),
+                (2, 5, 3, rationals(lat)),
+                (3, 2, 2, b"E\0".to_vec()),
+                (4, 5, 3, rationals(lon)),
+            ],
+            gps_at,
+        ),
+        None => ifd(&[], gps_at),
+    };
+    let mut tiff = b"II*\0\x08\0\0\0".to_vec();
+    tiff.extend(ifd(
+        &[
+            (0x013B, 2, owner.len() as u32, owner),
+            (0x8769, 4, 1, exif_at.to_le_bytes().to_vec()),
+            (0x8825, 4, 1, gps_at.to_le_bytes().to_vec()),
+        ],
+        8,
+    ));
+    tiff.extend(exif);
+    tiff.extend(gps);
+    let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    out.extend_from_slice(&((tiff.len() + 8) as u16).to_be_bytes());
+    out.extend_from_slice(b"Exif\0\0");
+    out.extend(tiff);
+    out.extend_from_slice(&[0xFF, 0xDA, 0, 2, 0xFF, 0xD9]);
+    out
+}
+
+/// The invented dBÜ delivery of tests/data/delivery, by file name.
+pub fn delivery() -> std::collections::BTreeMap<String, Vec<u8>> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/delivery");
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let path = e.unwrap().path();
+            (path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&path).unwrap())
+        })
+        .collect()
+}
+
+/// Replaces the only occurrence of `from` in `bytes`.
+pub fn patch(bytes: &mut [u8], from: &[u8], to: &[u8]) {
+    let found: Vec<usize> =
+        bytes.windows(from.len()).enumerate().filter(|(_, w)| *w == from).map(|(i, _)| i).collect();
+    assert_eq!(found.len(), 1, "{from:?} found {} times", found.len());
+    bytes[found[0]..found[0] + to.len()].copy_from_slice(to);
+}

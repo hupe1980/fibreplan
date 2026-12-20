@@ -6,8 +6,9 @@ Checks network plans for the German federal broadband funding against the GIS-Ne
 |---|---|
 | `src/spec/` | editions, phases, layers and fields as the tables of 5.1 (`v5_1.rs`) and 6.0 (`v6_0.rs`) list them |
 | `src/plan.rs` | the plan as read: layers, features, values, geometry |
-| `src/read/` | ZIP, Shapefile (SHP and DBF, Windows-1252) and streamed GeoJSON, all from bytes |
-| `src/check/` | the rules, findings and report (`mod.rs`), references and cycles (`relations.rs`), lines and sites (`network.rs`), JSON and findings GeoJSON (`json.rs`) |
+| `src/read/` | ZIP, Shapefile (SHP and DBF, Windows-1252), streamed GeoJSON, CSV, and the heads of LAS/LAZ, JPEG EXIF and OBJ/MTL, all from bytes |
+| `src/delivery.rs`, `src/check/delivery.rs` | the dBÜ delivery of 6.0 phase 3 (2.4): what its files state, and the rules on it |
+| `src/check/` | the rules, findings and report (`mod.rs`), messages in German and English (`message.rs`), references, cycles and ids across phases (`relations.rs`), lines and sites (`network.rs`), counts (`counts.rs`), JSON and findings GeoJSON (`json.rs`) |
 | `src/geo.rs` | lengths on GRS 80, a grid for positions near each other, line pieces for "runs along" |
 | `src/bin/fibreplan.rs` | the command line |
 | `web/` | the checker as WebAssembly with a plain C ABI and no imports |
@@ -17,7 +18,7 @@ Checks network plans for the German federal broadband funding against the GIS-Ne
 | `tools/check_site.py` | checks that the page can send nothing: no wasm imports, no HTML sinks, no network API but its own fetch, a strict CSP |
 
 `just ci` runs everything CI runs, `just serve` the site, `just fuzz` every fuzz target; `just test-data` writes the
-test plans again.
+test plans again, `just keys` the page of message keys (`tests/keys.rs` provokes each key; a new key needs a case).
 
 ## Rules
 

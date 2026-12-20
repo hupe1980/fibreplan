@@ -1,6 +1,6 @@
 +++
 title = "fibreplan"
-description = "Netzplan nach GIS-Nebenbestimmungen 5.1 und 6.0 prüfen: kostenlos, im Browser, ohne Upload. Pflichtfelder je Phase, Hilfstabellen, Referenzen, Geometrie."
+description = "Netzplan nach GIS-Nebenbestimmungen 5.1 und 6.0 prüfen: kostenlos, im Browser, ohne Upload. Pflichtfelder je Phase, Referenzen, Geometrie, ids über die Phasen, die dBÜ-Lieferung in Phase 3."
 template = "index.html"
 path = "de"
 
@@ -9,11 +9,11 @@ lang = "de"
 landing = true
 search_title = "Netzplan prüfen nach GIS-Nebenbestimmungen 5.1 und 6.0 – kostenlos, ohne Upload | fibreplan"
 alternates = [{ lang = "en", path = "@/_index.md" }, { lang = "de", path = "@/deutsch.md" }]
-software = "Prüft Netzpläne der Gigabitförderung nach den GIS-Nebenbestimmungen 5.1 und 6.0: Layer, Pflichtfelder je Phase, Werte, Referenzen und Hilfstabellen, Geometrie. Im Browser ohne Upload, auf der Kommandozeile oder als Rust-Bibliothek."
+software = "Prüft Netzpläne der Gigabitförderung nach den GIS-Nebenbestimmungen 5.1 und 6.0: Layer, Pflichtfelder je Phase, Werte, Referenzen und Hilfstabellen, Geometrie, ids über die Phasen und die digitale Bauüberwachung (dBÜ) in Phase 3. Im Browser ohne Upload, auf der Kommandozeile oder als Rust-Bibliothek."
 eyebrow = "Kostenlos · Open Source · ohne Upload"
 h1 = "Netzplan prüfen,"
 h1_accent = "bevor der Projektträger es tut"
-lede = "fibreplan prüft die Shapefiles oder GeoJSON-Dateien eines geförderten Breitbandnetzes nach den GIS-Nebenbestimmungen 5.1 und 6.0, für die Phase, in der Sie einreichen. Jeder Befund nennt Layer, Feld und Objekte, in den Worten der GIS-NB."
+lede = "fibreplan prüft die Shapefiles, GeoJSON- oder CSV-Dateien eines geförderten Breitbandnetzes und die Scans der digitalen Bauüberwachung nach den GIS-Nebenbestimmungen 5.1 und 6.0, für die Phase, in der Sie einreichen. Jeder Befund nennt Layer, Feld und Objekte, in den Worten der GIS-NB."
 sample = "**Ein Bericht** nach Version 6.0, Phase 4."
 stats_label = "Auf einen Blick"
 steps_title = "In drei Schritten"
@@ -32,7 +32,7 @@ value = "5.1 + 6.0"
 label = "beide geltenden Versionen, jede mit ihren Tabellen"
 
 [[extra.stats]]
-value = "38"
+value = "50"
 label = "Regeln, jede mit ihrer Grundlage im Text"
 
 [[extra.stats]]
@@ -49,7 +49,7 @@ text = "Die Version nennt der Zuwendungsbescheid, die Phase ist der Verfahrenssc
 
 [[extra.steps]]
 title = "Netzplan ablegen"
-text = "Ein ZIP mit Shapefiles oder GeoJSON, oder die GeoJSON-Dateien selbst."
+text = "Ein ZIP mit Shapefiles oder GeoJSON, die GeoJSON-Dateien selbst oder in 6.0 Phase 3 den Ordner eines Scans. Mit der vorigen Einreichung werden geänderte ids genannt."
 
 [[extra.steps]]
 title = "Befunde beheben"
@@ -61,7 +61,7 @@ text = "Jeder Fehler beruht auf einem Abschnitt oder einer Tabelle der GIS-Neben
 
 [[extra.features]]
 title = "Beide Versionen"
-text = "5.1 mit Shapefiles und vier Phasen. 6.0 mit GeoJSON in WGS84, fünf Hilfstabellen und ihren Referenzen; Phase 1 und 3 ohne Netzplan."
+text = "5.1 mit Shapefiles, der Adressliste als CSV und vier Phasen. 6.0 mit GeoJSON in WGS84, fünf Hilfstabellen und ihren Referenzen und in Phase 3 der dBÜ-Lieferung: Punktwolke, Trajektorie, 3D-Mesh, Fotos, Vektordaten."
 
 [[extra.features]]
 title = "Kein Upload"
@@ -101,7 +101,7 @@ a = "Für Version 5.1 ja, alle fünf, jede als Hinweis mit ihrer Lage: offene Li
 
 [[extra.faq]]
 q = "Welche Phasen prüft fibreplan?"
-a = "Nach 5.1 alle vier: Markterkundung, Planung, Zwischennachweis, Verwendungsnachweis. Nach 6.0 die Phasen 2 und 4; in Phase 1 werden die Daten auf der Onlineplattform erfasst, in Phase 3 ersetzt die digitale Bauüberwachung (dBÜ) den Netzplan."
+a = "Nach 5.1 alle vier: Markterkundung, Planung, Zwischennachweis, Verwendungsnachweis. Nach 6.0 die Phasen 2 und 4 und in Phase 3 die Lieferung der digitalen Bauüberwachung (dBÜ): Punktwolke, Trajektorie, 3D-Mesh, Fotos und Vektordaten jedes Scans. In Phase 1 werden die Daten auf der Onlineplattform erfasst."
 
 [[extra.faq]]
 q = "Werden die Hilfstabellen der Version 6.0 geprüft?"

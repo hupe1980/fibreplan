@@ -1,6 +1,7 @@
 //! `fibreplan`: checks a network plan against the GIS-Nebenbestimmungen from the command line.
 
-use std::io::Write;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use fibreplan::{Edition, Lang, Phase, Plan, check, compare};
@@ -11,12 +12,15 @@ Check a network plan against the GIS-Nebenbestimmungen of the German broadband f
 Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] [--lang <L>] <plan>...
 
 Arguments:
-  <plan>...            a ZIP (Shapefiles or GeoJSON) or GeoJSON files; several make one plan
+  <plan>...            a ZIP (Shapefiles or GeoJSON), GeoJSON or CSV files, or folders of them; several make one plan.
+                       In 6.0 phase 3 the delivery of the digital construction supervision (dBÜ): point clouds
+                       (.las, .laz), trajectory (.csv), mesh (.obj, .mtl, textures), photos (.jpg) and vector data
+                       (.geojson); of a point cloud, mesh or photo only the first bytes are read
 
 Options:
   -e, --edition <E>    edition of the GIS-Nebenbestimmungen: 5.1 or 6.0 (required)
   -p, --phase <N>      1 Markterkundung, 2 Planung, 3 Zwischennachweis, 4 Verwendungsnachweis (required)
-  -b, --before <plan>  the previous submission: ids that are gone become warnings
+  -b, --before <plan>  the previous submission: ids that changed or are gone become warnings
   -f, --format <F>     text (default), json (the report), geojson (the findings as points, to open in a GIS)
   -l, --lang <L>       language of the report: de (default) or en; names such as layers and fields stay German
   -h, --help           this text
@@ -94,10 +98,34 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
 fn read(paths: &[String], lang: Lang) -> Result<Plan, String> {
     let mut plan = Plan::new();
     for path in paths {
-        let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-        plan.add(path, &bytes).map_err(|e| e.text(lang))?;
+        for file in files(Path::new(path)).map_err(|e| format!("{path}: {e}"))? {
+            let (head, size) = head(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            plan.add_head(&file.to_string_lossy(), &head, size).map_err(|e| e.text(lang))?;
+        }
     }
     Ok(plan)
+}
+
+/// A file, or the files of a folder (not its subfolders) in the order of their names.
+fn files(path: &Path) -> std::io::Result<Vec<PathBuf>> {
+    if !path.is_dir() {
+        return Ok(vec![path.to_path_buf()]);
+    }
+    let mut files: Vec<PathBuf> =
+        std::fs::read_dir(path)?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_file()).collect();
+    files.sort();
+    Ok(files)
+}
+
+/// The bytes the library reads of a file, and its size: the first bytes of a point cloud, mesh or photo, all of
+/// anything else. Only the paths given are opened, never a file that another file names.
+fn head(path: &Path) -> std::io::Result<(Vec<u8>, u64)> {
+    let file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let limit = Plan::head_len(&path.to_string_lossy()).map_or(u64::MAX, |n| n as u64);
+    let mut bytes = Vec::with_capacity(usize::try_from(size.min(limit)).unwrap_or(0));
+    file.take(limit).read_to_end(&mut bytes)?;
+    Ok((bytes, size))
 }
 
 fn run(options: Options) -> Result<bool, String> {

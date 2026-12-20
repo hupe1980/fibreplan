@@ -1,0 +1,3 @@
+uuid;stra_name;nr;nr_zusatz;plz;ortsname;untervers;unterv_com;soes_kkh;soes_schul;soes_unt;gew_gebiet;soes_lw;soes_sonst;soes_com;x;y;mev200sist;mev200spla;mev500ist;mev500plan;mevgig_ist;mevgig_pla;ist_tech;tech_1jahr;tech_3jahr;ist_hfc;ist_ftth_b;plan_ausb;mev_wider
+a1;Lindenstraße;3;;99999;Musterdorf;1;;0;0;0;0;0;0;;51,001;9,502;0;0;0;0;0;0;8;8;8;0;0;;0
+a2;Lindenstraße;5;a;99999;Musterdorf;1;;0;0;0;0;0;0;;51,001;9,503;0;0;0;0;0;0;8;8;8;0;0;;0

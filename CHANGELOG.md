@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.0 (2026-12-20)
+
+A hard cut: 6.0 phase 3 checks the delivery of the digital construction supervision, ids are followed across phases,
+and every message key is provoked by a test.
+
+- **Digital construction supervision (6.0 2.4).** In phase 3 fibreplan checks the dBÜ delivery instead of naming the
+  phase as having no plan: the required files (`FileMissing`: point cloud, trajectory, mesh with MTL and textures,
+  photos, vector data), the LAS/LAZ header (`PointCloudField`: GPS time, RGB, confidence; `WrongCrs.pointCloud`:
+  EPSG:25832/25833; `HeightSystem`: DHHN2016), the trajectory (`RecordingRate`: 5 Hz, gaps, time going back;
+  `ScanLength`: 2 to 100 m), the photos (`TooLarge.photo`: 10 MByte; `ExifMissing`: time and position; `FewPhotos`)
+  and the vector data (`FieldMissing.vectorData`, `AccuracyTooLow`: 10 cm). Only what a file states is checked.
+- **Heads, not gigabytes.** `Plan::head_len(name)` says how much of a file to read (1 MiB of a point cloud or mesh,
+  256 KiB of a photo) and `Plan::add_head(name, head, size)` takes it with the true size. The command line and the
+  page read only that much: a 3 GB scan is checked in 0.16 s with 3.4 MB of memory.
+- **Ids across phases.** `compare` pairs an object whose id is gone with the one new object at its place (a point
+  within 2 m, a line with as many positions and the same ends): `IdChanged` names both ids. A previous submission of
+  the other edition is not compared (`CheckSkipped.previous`). The checker page takes a previous submission too.
+- **CSV for 5.1 phase 1.** The address list as the online platform takes it: `;` or `,`, quotes, decimal comma,
+  UTF-8 or Windows-1252 (`Encoding`), `x` latitude and `y` longitude (`CoordinatesSwapped`). In other phases and in
+  6.0 a CSV is `WrongFormat`.
+- **Counts.** `Report::counts`: addresses of the project area, end users and HÜP/ApL, in the text, JSON and on the
+  page. `NoConnectionPoint` (6.0, phases 2 and 4): an address of 4.1 that no HÜP/ApL names.
+- **Plans as programs write them.** A 5.1 GeoJSON without `crs` is WGS84 by RFC 7946 and named so once
+  (`CrsNotStated.rfc7946`); a plan exported by QGIS/OGR (`.cpg`, Real 24.15, PointZ) is read as written.
+- **Every key provoked.** `tests/keys.rs` brings out each of the 133 keys from a change to an invented plan, delivery
+  or file and writes [Message keys](site/content/docs/keys.md); `just keys` writes it again. The rules page keeps the
+  rules; the hand-kept key tables are gone.
+- **Breaking:** `WrongFormat` names the format (`{format}`); `Plan` gains `delivery` (crate-private) and `Format::Csv`;
+  `Report` gains `counts`; the module's `add` is `add(slot, name, name_len, data, data_len, size)` with slot 1 for the
+  previous submission, and a new export `head_len`; the 6.0 phase 3 report is the delivery's, not a Hinweis alone.
+- The command line takes folders; the web crate denies `unsafe` code with an audited `allow` per export; a fuzz
+  target for the new readers.
+
 ## 0.5.1 (2026-12-14)
 
 - **Fix:** `SeveralConnectionPoints` names every HÜP/ApL of a site. In 0.5.0 a site with more HÜP/ApL than a grid
@@ -12,7 +45,7 @@ A hard cut: findings are keys with typed values, in German or English.
 - **Message keys.** `Finding::message` is a `Message`: a stable `Key` (`LengthTooShort.times`,
   `SeveralConnectionPoints`, `Unreadable.zipEncrypted`) and named, typed values. `message.text(Lang::En)` renders
   English, `Display` German as before. JSON adds `lang`, `summary` and per finding `key`, `values`, `message`; GeoJSON
-  points add `key`. `to_json` and `to_geojson` take a `Lang`. All 89 keys: [Rules](site/content/docs/rules.md).
+  points add `key`. `to_json` and `to_geojson` take a `Lang`. All 89 keys: [Message keys](site/content/docs/keys.md).
 - **English everywhere.** `fibreplan --lang en`; the module's `check(edition, phase, lang)`; an English checker page at
   `/en/checker/`. Names stay German.
 - **Reader errors are keyed** too: `Error` is `{ file, message }` instead of `Error::Format(String)`. In an

@@ -207,3 +207,38 @@ fn a_cp437_entry_name_reads_right_and_stays_harmless() {
     let text = check(&Plan::from_zip(&archive).unwrap(), Edition::V5_1, Phase::FinalReport).to_string();
     assert!(!text.contains('\u{1b}') && text.contains("\\u{1b}[2Jäöü.txt"), "{text}");
 }
+
+#[test]
+fn the_address_list_as_a_spreadsheet_writes_it() {
+    let mut plan = Plan::new();
+    plan.add("Adressen.CSV", include_bytes!("data/addresses.csv")).unwrap();
+    let layer = &plan.layers[0];
+    assert_eq!(layer.kind(Edition::V5_1), Some(LayerKind::SurveyArea));
+    let a1 = &layer.features[0];
+    assert_eq!(a1.get("stra_name"), &Value::text("Lindenstraße"));
+    assert_eq!(a1.get("x"), &Value::Float(51.001));
+    assert_eq!(a1.get("y"), &Value::Float(9.502));
+    assert_eq!(a1.get("plz"), &Value::text("99999"));
+    assert_eq!(a1.get("nr"), &Value::Integer(3));
+    let report = check(&plan, Edition::V5_1, Phase::MarketSurvey);
+    let keys: Vec<Key> = report.findings.iter().map(|f| f.message.key()).collect();
+    assert_eq!(keys, [Key::Encoding], "{report}");
+    assert_eq!(report.counts.survey_area, Some(2));
+    // Outside 5.1 phase 1 a CSV is the wrong format: in another phase, and in 6.0, which allows GeoJSON only.
+    let later = check(&plan, Edition::V5_1, Phase::Planning);
+    assert!(later.findings.iter().any(|f| f.message.key() == Key::WrongFormatCsvPhase), "{later}");
+    let six = check(&plan, Edition::V6_0, Phase::Planning);
+    let wrong = six.findings.iter().find(|f| f.message.key() == Key::WrongFormat).unwrap();
+    assert_eq!(wrong.message.text(Lang::En), "CSV, only GeoJSON is allowed (2.2)");
+}
+
+#[test]
+fn a_plan_as_qgis_writes_it() {
+    // A .cpg per layer, numbers as Real 24.15, points with Z: only the .cpg breaks 5.1 1.2.
+    let plan = Plan::from_zip(include_bytes!("data/qgis.zip")).unwrap();
+    let report = check(&plan, Edition::V5_1, Phase::FinalReport);
+    let keys: Vec<Key> = report.findings.iter().map(|f| f.message.key()).collect();
+    assert_eq!(keys, [Key::ExtraFile], "{report}");
+    let ducts = plan.layer(Edition::V5_1, LayerKind::Ducts).unwrap();
+    assert!(matches!(ducts.features[0].get("lae_lr"), Value::Float(_)));
+}

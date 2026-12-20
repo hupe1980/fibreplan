@@ -15,6 +15,9 @@ every file it reads as untrusted.
 | An archive that unpacks to gigabytes | all entries together unpack to at most 1 GiB; a deflate stream stops at the size its entry claims |
 | A file that claims more than it holds | counts and offsets in ZIP, SHP and DBF are checked against the bytes before anything is allocated |
 | A huge GeoJSON | read as a stream, straight into the layer: memory stays in proportion to the file |
+| A point cloud of gigabytes | only its head is read: the first MByte of a point cloud or mesh, 256 KByte of a photo, whatever size the file claims |
+| A photo that says more than it should | of its EXIF only the time and the GPS position are read; camera, owner, serial number and maker notes are never kept, and the report states only whether the position is in Germany |
+| A previous submission left behind | the page drops the plan and the previous submission before every check; nothing of one check is left in the module for the next |
 | A plan built to be slow | reference chains and cycles are found in linear time; the checks that compare lines have a budget and name themselves as skipped when it runs out |
 | A file name with terminal escapes | control characters in names and values are escaped in the text report; the list of extra files names at most 20 |
 | Damaged input | a finding or an error, never a panic: every reader is fuzzed, and the library forbids `unsafe` code |

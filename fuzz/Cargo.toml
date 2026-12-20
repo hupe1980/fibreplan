@@ -34,3 +34,10 @@ path = "fuzz_targets/shapefile.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "delivery"
+path = "fuzz_targets/delivery.rs"
+test = false
+doc = false
+bench = false

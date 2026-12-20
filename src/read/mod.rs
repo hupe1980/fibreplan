@@ -2,8 +2,12 @@
 
 pub(crate) mod cp1252;
 mod cp437;
+pub(crate) mod csv;
 pub(crate) mod dbf;
+pub(crate) mod exif;
 pub(crate) mod geojson;
+pub(crate) mod las;
+pub(crate) mod obj;
 pub(crate) mod shp;
 pub(crate) mod zip;
 

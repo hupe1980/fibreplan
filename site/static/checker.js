@@ -7,6 +7,7 @@
 const form = document.getElementById("checker");
 const drop = document.getElementById("drop");
 const input = form.elements.files;
+const beforeInput = form.elements.before;
 const result = document.getElementById("result");
 // The page's language decides the report's: 0 German, 1 English. Findings come rendered from the module; only the
 // words around them are here.
@@ -20,6 +21,7 @@ const WORDS = english
       failed: "Prüfung nicht möglich", checking: "Prüfe …" };
 let loading = null;
 let files = [];
+let before = [];
 
 // The module's exports, fetched once; a failed fetch is tried again on the next check.
 function load() {
@@ -42,18 +44,27 @@ function write(m, bytes) {
   return ptr;
 }
 
-async function check(edition, phase) {
-  const m = await load();
-  m.reset();
-  for (const file of files) {
+// Adds each file to a slot (0 the plan, 1 the previous submission). Of a point cloud, mesh or photo only the head the
+// module asks for is read, with the true size: a scan of gigabytes is checked in moments.
+async function add(m, slot, list) {
+  for (const file of list) {
     const name = new TextEncoder().encode(file.name);
-    const data = new Uint8Array(await file.arrayBuffer());
     const namePtr = write(m, name);
+    const head = m.head_len(namePtr, name.length);
+    const data = new Uint8Array(await (head ? file.slice(0, head) : file).arrayBuffer());
     const dataPtr = write(m, data);
-    m.add(namePtr, name.length, dataPtr, data.length);
+    m.add(slot, namePtr, name.length, dataPtr, data.length, BigInt(file.size));
     m.dealloc(namePtr, name.length);
     m.dealloc(dataPtr, data.length);
   }
+}
+
+// Every check starts afresh, the previous submission included: nothing of an earlier check is left in the module.
+async function check(edition, phase) {
+  const m = await load();
+  m.reset();
+  await add(m, 0, files);
+  await add(m, 1, before);
   const json = take(m, m.check(edition, phase, english ? 1 : 0));
   return { json, geojson: take(m, m.geojson()) };
 }
@@ -77,6 +88,7 @@ function element(tag, text, className) {
 // Findings about a place show where each object is; the same rules as `Rule::is_about_place`.
 const PLACES = new Set([
   "LooseEnd", "SeveralConnectionPoints", "HousingMissing", "NotAlongRoute", "NoDuct", "TrenchOverExistingDuct", "OutsideGermany",
+  "IdChanged", "NoConnectionPoint",
 ]);
 
 function place([x, y]) {
@@ -90,6 +102,9 @@ function offer(link, text, type) {
   link.href = URL.createObjectURL(new Blob([text], { type }));
 }
 
+const counts = element("p", undefined, "counts");
+counts.hidden = true;
+
 function render(json, geojson) {
   const summary = document.getElementById("summary");
   const list = document.getElementById("findings");
@@ -101,11 +116,15 @@ function render(json, geojson) {
   download.hidden = Boolean(report.error);
   points.hidden = Boolean(report.error) || !geojson || JSON.parse(geojson).features.length === 0;
   if (report.error) {
+    counts.hidden = true;
     summary.textContent = WORDS.unreadable;
     list.append(element("li", report.error, "error"));
     return;
   }
   summary.textContent = report.summary;
+  if (report.countsLine) list.before(counts);
+  counts.textContent = report.countsLine ?? "";
+  counts.hidden = !report.countsLine;
   for (const f of report.findings) {
     const item = element("li", undefined, f.severity);
     item.append(element("strong", f.severity === "error" ? WORDS.error : WORDS.warning));
@@ -130,15 +149,46 @@ function render(json, geojson) {
   if (!points.hidden) offer(points, geojson, "application/geo+json");
 }
 
+function show(id, list) {
+  const names = list.map((f) => f.name);
+  document.getElementById(id).textContent =
+    names.length > 12 ? names.slice(0, 12).join(", ") + WORDS.more(names.length - 12) : names.join(", ");
+}
+
 function choose(list) {
-  files = Array.from(list);
-  document.getElementById("files").textContent = files.map((f) => f.name).join(", ");
+  files = list;
+  show("files", files);
+}
+
+// The files of a drop, folders opened: a dBÜ delivery is often one folder of a scan.
+async function dropped(transfer) {
+  const entries = Array.from(transfer.items ?? [], (item) => item.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.length) return Array.from(transfer.files);
+  const out = [];
+  const walk = async (entry) => {
+    if (entry.isFile) {
+      out.push(await new Promise((resolve, reject) => entry.file(resolve, reject)));
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) break;
+        for (const child of batch) await walk(child);
+      }
+    }
+  };
+  for (const entry of entries) await walk(entry);
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // Loaded at once, so a check works even when the network is gone after the page opened.
 load().catch(() => {});
 
-input.addEventListener("change", () => choose(input.files));
+input.addEventListener("change", () => choose(Array.from(input.files)));
+beforeInput.addEventListener("change", () => {
+  before = Array.from(beforeInput.files);
+  show("before-files", before);
+});
 for (const type of ["dragenter", "dragover"]) {
   drop.addEventListener(type, (e) => {
     e.preventDefault();
@@ -148,9 +198,9 @@ for (const type of ["dragenter", "dragover"]) {
 for (const type of ["dragleave", "drop"]) {
   drop.addEventListener(type, () => drop.classList.remove("over"));
 }
-drop.addEventListener("drop", (e) => {
+drop.addEventListener("drop", async (e) => {
   e.preventDefault();
-  choose(e.dataTransfer.files);
+  choose(await dropped(e.dataTransfer));
 });
 
 form.addEventListener("submit", async (e) => {
