@@ -320,7 +320,7 @@ fn ids_should_stay_across_phases() {
     assert_eq!(changed.features[0].id.as_deref(), Some("4"));
     assert_eq!(
         changed.message.text(fibreplan::Lang::En),
-        "3 in the previous submission, now 4 at the same place: the id is kept for the same object"
+        "another id than in the previous submission at the same place: 3 → 4; the id is kept for the same object"
     );
     let gone = found.iter().find(|f| f.rule == Rule::IdGone).unwrap();
     let ids: Vec<_> = gone.features.iter().map(|f| f.id.clone().unwrap()).collect();
@@ -374,8 +374,9 @@ fn a_long_feeding_chain_is_quick() {
 #[test]
 fn a_layer_twice_and_a_point_among_lines() {
     let mut plan = plan();
-    let copy = plan.layers.iter().find(|l| l.kind(V) == Some(LayerKind::EndUsers)).unwrap().clone();
-    plan.push(Layer { name: "Endverbraucher Kopie".into(), ..copy });
+    let mut copy = plan.layers.iter().find(|l| l.kind(V) == Some(LayerKind::EndUsers)).unwrap().clone();
+    copy.name = "Endverbraucher Kopie".into();
+    plan.push(copy);
     let got: Vec<Rule> = rules(&plan, Phase::FinalReport).into_iter().map(|(rule, _)| rule).collect();
     assert_eq!(got, [Rule::DuplicateLayer]);
 

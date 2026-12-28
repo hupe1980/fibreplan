@@ -24,6 +24,8 @@ pub enum Value {
     Float(f64),
     /// Text.
     Text(Box<str>),
+    /// True or false: no field of the tables is one.
+    Bool(bool),
 }
 
 impl Value {
@@ -75,6 +77,7 @@ impl fmt::Display for Value {
             Value::Integer(i) => write!(f, "{i}"),
             Value::Float(x) => write!(f, "{x}"),
             Value::Text(t) => write!(f, "\"{t}\""),
+            Value::Bool(b) => write!(f, "{b}"),
         }
     }
 }
@@ -203,6 +206,8 @@ pub struct Layer {
     pub fields: Arc<[String]>,
     /// The features in the order of the file.
     pub features: Vec<Feature>,
+    /// For each record the DBF marks as deleted, in order, how many features come before it.
+    pub(crate) deleted: Vec<usize>,
 }
 
 impl Layer {
@@ -214,7 +219,13 @@ impl Layer {
         fields: impl Into<Arc<[String]>>,
         features: Vec<Feature>,
     ) -> Layer {
-        Layer { name: name.into(), format, crs, fields: fields.into(), features }
+        Layer { name: name.into(), format, crs, fields: fields.into(), features, deleted: Vec::new() }
+    }
+
+    /// The record number of a feature in the file, from 0, as a GIS counts: a record the DBF marks as deleted counts
+    /// though it is no feature.
+    pub fn record(&self, feature: usize) -> usize {
+        feature + self.deleted.partition_point(|&before| before <= feature)
     }
 
     /// Reads a layer from a GeoJSON file. The name is the file name, with or without `.geojson`.
@@ -264,8 +275,31 @@ pub struct Plan {
     pub(crate) extra_files: Vec<String>,
     /// How many entries macOS added when packing (`__MACOSX/`, `._*`, `.DS_Store`): never read.
     pub(crate) macos_files: usize,
+    /// Shapefiles whose parts were added one by one, by their path without extension.
+    pub(crate) loose: BTreeMap<String, Loose>,
+    /// Files GIS programs write beside a layer, added one by one, by name.
+    pub(crate) sidecars: Vec<String>,
     /// The files of a dBÜ delivery (6.0 2.4), as summaries.
     pub(crate) delivery: Delivery,
+}
+
+/// A Shapefile whose parts are added one by one. SHP and DBF are kept until both are there, then only their names.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Loose {
+    parts: BTreeMap<String, Vec<u8>>,
+    /// Where the layer is in [`Plan::layers`], once built.
+    layer: Option<usize>,
+}
+
+impl Loose {
+    /// The parts of 5.1 1.2 that are not there, in upper case.
+    pub(crate) fn missing(&self) -> Vec<String> {
+        missing_parts(|part| self.parts.contains_key(part))
+    }
+}
+
+fn missing_parts(has: impl Fn(&str) -> bool) -> Vec<String> {
+    ["shp", "shx", "dbf", "prj"].into_iter().filter(|p| !has(p)).map(str::to_uppercase).collect()
 }
 
 impl Plan {
@@ -290,11 +324,12 @@ impl Plan {
         Ok(plan)
     }
 
-    /// Adds a file as submitted: a ZIP archive, GeoJSON, a CSV (the address list of 5.1 phase 1, or a trajectory), or a
-    /// file of a dBÜ delivery (point cloud, mesh, material, photo).
+    /// Adds a file: a ZIP archive, GeoJSON, a part of a Shapefile, a CSV (the address list of 5.1 phase 1, or a
+    /// trajectory), or a file of a dBÜ delivery (point cloud, mesh, material, photo).
     ///
     /// Only bytes that are none of these are an error, and it names the file; everything else that goes wrong becomes
-    /// a finding. A part of a Shapefile on its own is an error that says to pack the parts in one ZIP (5.1 1.2).
+    /// a finding. The parts of a Shapefile come in any order and belong together by path and name, so give the path
+    /// when two folders hold files of one name; [`check`](crate::check) then asks for them in one ZIP (5.1 1.2).
     pub fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         self.add_head(name, bytes, bytes.len() as u64)
     }
@@ -310,8 +345,17 @@ impl Plan {
     /// [`Plan::head_len`] bytes were read. For any other file `head` must be the whole file.
     pub fn add_head(&mut self, name: &str, head: &[u8], size: u64) -> Result<(), Error> {
         let lower = name.to_ascii_lowercase();
-        if SHAPEFILE_PARTS.iter().any(|ext| lower.ends_with(&format!(".{ext}"))) {
-            return Err(Error::new(Key::ShapefilePart).in_file(file_name(name)));
+        if macos_metadata(name) {
+            return Ok(());
+        }
+        if let Some((path, ext)) = lower.rsplit_once('.').map(|(p, ext)| (&name[..p.len()], ext)) {
+            if SHAPEFILE_PARTS.contains(&ext) {
+                return self.add_part(path, ext, head);
+            }
+            if SIDECARS.contains(&ext) {
+                self.sidecars.push(file_name(name).to_string());
+                return Ok(());
+            }
         }
         if let Some(kind) = delivery::Kind::of(name) {
             self.delivery.add(kind, file_name(name), head, size);
@@ -323,6 +367,40 @@ impl Plan {
         } else {
             self.add_geojson(name, head)
         }
+    }
+
+    /// A part of a Shapefile. The layer is read once SHP and DBF are there; a PRJ that comes later still sets its
+    /// coordinate system. A `.cpg` that comes later is not needed: UTF-8 and Windows-1252 tell themselves apart.
+    fn add_part(&mut self, path: &str, ext: &str, bytes: &[u8]) -> Result<(), Error> {
+        let loose = self.loose.entry(path.to_string()).or_default();
+        if loose.parts.contains_key(ext) {
+            return Err(Error::new(Key::ShapefilePartTwice).in_file(&format!("{}.{ext}", file_name(path))));
+        }
+        self.size = self.size.saturating_add(bytes.len());
+        let crs = || read::prj_crs(&String::from_utf8_lossy(bytes));
+        if let Some(layer) = loose.layer.and_then(|i| self.layers.get_mut(i)) {
+            if ext == "prj" {
+                layer.crs = crs();
+            }
+            loose.parts.insert(ext.to_string(), Vec::new());
+            return Ok(());
+        }
+        let kept = if ext == "shx" { Vec::new() } else { bytes.to_vec() };
+        loose.parts.insert(ext.to_string(), kept);
+        if !["shp", "dbf"].contains(&ext) || !["shp", "dbf"].iter().all(|p| loose.parts.contains_key(*p)) {
+            return Ok(());
+        }
+        let mut take = |part: &str| loose.parts.get_mut(part).map(std::mem::take);
+        let (shp, dbf) = (take("shp").unwrap_or_default(), take("dbf").unwrap_or_default());
+        let encoding = take("cpg").and_then(|c| Encoding::from_cpg(&c)).unwrap_or(Encoding::Guess);
+        match read::shapefile(file_name(path), &shp, &dbf, take("prj").as_deref(), encoding) {
+            Ok(layer) => {
+                loose.layer = Some(self.layers.len());
+                self.layers.push(layer);
+            }
+            Err(e) => self.unreadable(path, e),
+        }
+        Ok(())
     }
 
     /// A CSV: the address list of 3.1.1 when it names an address, else a trajectory of a dBÜ delivery.
@@ -421,12 +499,10 @@ impl Plan {
                 .and_then(|cpg| self.unpack(bytes, cpg, &mut budget))
                 .and_then(|data| Encoding::from_cpg(&data))
                 .unwrap_or(Encoding::Guess);
-            let missing: Vec<&str> =
-                ["shp", "shx", "dbf", "prj"].into_iter().filter(|ext| !parts.contains_key(*ext)).collect();
+            let missing = missing_parts(|part| parts.contains_key(part));
             if !missing.is_empty() {
-                let parts = missing.iter().map(|e| e.to_uppercase()).collect();
                 let mut finding =
-                    Finding::new(Message::new(Key::PartMissing).with("parts", Arg::Names(parts)));
+                    Finding::new(Message::new(Key::PartMissing).with("parts", Arg::Names(missing)));
                 finding.layer = Some(format!("{folder}{stem}"));
                 self.note(finding);
             }
@@ -468,13 +544,17 @@ impl Plan {
 /// The parts of a Shapefile, as the extensions of their files.
 const SHAPEFILE_PARTS: [&str; 5] = ["shp", "shx", "dbf", "prj", "cpg"];
 
+/// Files GIS programs write beside a layer: metadata and styles (QGIS), indexes and metadata (ArcGIS, MapServer).
+const SIDECARS: [&str; 14] =
+    ["qmd", "qml", "qix", "sld", "sbn", "sbx", "fbn", "fbx", "ain", "aih", "atx", "ixs", "mxs", "xml"];
+
 /// Whether an archive entry is what macOS adds when it packs: `__MACOSX/`, AppleDouble `._*` files, `.DS_Store`.
 fn macos_metadata(path: &str) -> bool {
     let file = file_name(path);
     path.split(['/', '\\']).any(|part| part == "__MACOSX") || file.starts_with("._") || file == ".DS_Store"
 }
 
-fn file_name(path: &str) -> &str {
+pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 

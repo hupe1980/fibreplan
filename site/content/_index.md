@@ -5,7 +5,7 @@ template = "index.html"
 [extra]
 lang = "en"
 alternates = [{ lang = "en", path = "@/_index.md" }, { lang = "de", path = "@/deutsch.md" }]
-software = "Checks broadband network plans of the German Gigabit funding against the GIS-Nebenbestimmungen 5.1 and 6.0: layers, required fields per phase, values, references, geometry, ids across phases, and the digital construction supervision (dBÜ) of phase 3. In the browser without upload, on the command line, or as a Rust library."
+software = "Checks broadband network plans of the German Gigabit funding against the GIS-Nebenbestimmungen 5.1 and 6.0: layers, required fields per phase, values, references, geometry, ids across phases, and the digital construction supervision (dBÜ) of phase 3. In the browser without upload, on the command line, from Python, or as a Rust library."
 eyebrow = "Free · open source · nothing uploaded"
 h1 = "Check your network plan"
 h1_accent = "before the Projektträger does"
@@ -28,7 +28,7 @@ value = "5.1 + 6.0"
 label = "both editions in force, each with its own tables"
 
 [[extra.stats]]
-value = "50"
+value = "54"
 label = "rules, each with its basis in the text"
 
 [[extra.stats]]
@@ -45,11 +45,11 @@ text = "The grant notice names the edition; the phase is the step you submit for
 
 [[extra.steps]]
 title = "Drop the plan"
-text = "A ZIP of Shapefiles or GeoJSON, the GeoJSON files themselves, or in 6.0 phase 3 the folder of a scan. Add the previous submission to see ids that changed."
+text = "A ZIP of Shapefiles or GeoJSON, the GeoJSON files themselves, the folder your GIS exported, or in 6.0 phase 3 the folder of a scan. Add the previous submission to see ids that changed."
 
 [[extra.steps]]
 title = "Fix what it finds"
-text = "Fehler break the text, Hinweise are what reviewers ask about. Save the report as JSON, or the findings as GeoJSON to see them on your plan in QGIS."
+text = "Fehler break the text, Hinweise are what reviewers ask about. See each at its place on the map, and save the report as JSON or the findings as GeoJSON for QGIS."
 
 [[extra.features]]
 title = "The text decides"
@@ -73,7 +73,7 @@ text = "Archives unpack to at most 1 GiB, GeoJSON is streamed, every reader is f
 
 [[extra.features]]
 title = "For scripts and CI"
-text = "A command line with text, JSON or GeoJSON output and exit codes, and a Rust library that does no I/O. Three dependencies, all pure Rust."
+text = "A command line with text, JSON or GeoJSON output and exit codes, a Python package with typed findings, and a Rust library that does no I/O. Three dependencies, all pure Rust."
 
 [[extra.faq]]
 q = "What are the GIS-Nebenbestimmungen?"
@@ -100,12 +100,16 @@ q = "Can I check phase 3 of edition 6.0, the digital construction supervision (d
 a = "Phase 1 is entered on the Projektträger's online platform: there is no file, and fibreplan says so in a Hinweis. In phase 3 the digital construction supervision (dBÜ) replaces the plan, and fibreplan checks its delivery: point cloud, trajectory, mesh, photos and vector data of each scan."
 
 [[extra.faq]]
+q = "How do I check a plan exported from QGIS?"
+a = "Export each layer as a Shapefile (5.1, EPSG:4258) or GeoJSON (6.0, EPSG:4326) into one folder and drop the folder on the checker, or name it on the command line. For the submission under 5.1, pack only the SHP, SHX, DBF and PRJ files into one ZIP."
+
+[[extra.faq]]
 q = "Why is a .cpg file a Fehler under 5.1?"
 a = "Edition 5.1 (1.2) allows only SHP, SHX, DBF and PRJ in the archive: no further files. QGIS and ArcGIS write a .cpg, and often .qmd, .sbn or .shp.xml, next to each layer; macOS adds __MACOSX when zipping. fibreplan still reads the .cpg for the umlauts and names every such file in one Fehler, so you know what to leave out. Edition 6.0 has no such rule: there it is a Hinweis."
 
 [[extra.faq]]
 q = "Can I see the findings on a map?"
-a = "Yes. Save Findings as GeoJSON in the checker, or run fibreplan with --format geojson, and open the file in QGIS over your plan. Each finding is a point at its place, such as a line end that touches nothing; trench, duct and cable ending at one place share it."
+a = "Yes. The checker draws the plan and its findings in your browser, without a background map, so no map service learns where the network lies. Or save Findings as GeoJSON, or run fibreplan with --format geojson, and open the file in QGIS over your plan. Each finding is a point at its place, such as a line end that touches nothing; trench, duct and cable ending at one place share it."
 
 [[extra.faq]]
 q = "Can I get the findings in English?"
@@ -117,5 +121,5 @@ a = "No. The Projektträger decides. fibreplan checks what can be checked from t
 
 [[extra.faq]]
 q = "Is fibreplan free?"
-a = "Yes: open source under MIT or Apache-2.0, for the browser, the command line and Rust. It is not an official tool of the federal government or the Projektträger."
+a = "Yes: open source under MIT or Apache-2.0, for the browser, the command line, Python and Rust. It is not an official tool of the federal government or the Projektträger."
 +++

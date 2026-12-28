@@ -12,7 +12,8 @@ Check a network plan against the GIS-Nebenbestimmungen of the German broadband f
 Usage: fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] [--lang <L>] <plan>...
 
 Arguments:
-  <plan>...            a ZIP (Shapefiles or GeoJSON), GeoJSON or CSV files, or folders of them; several make one plan.
+  <plan>...            a ZIP (Shapefiles or GeoJSON), GeoJSON or CSV files, the parts of Shapefiles as a GIS exports
+                       them, or folders of these; several make one plan.
                        In 6.0 phase 3 the delivery of the digital construction supervision (dBÜ): point clouds
                        (.las, .laz), trajectory (.csv), mesh (.obj, .mtl, textures), photos (.jpg) and vector data
                        (.geojson); of a point cloud, mesh or photo only the first bytes are read
@@ -90,7 +91,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
     let edition = edition.ok_or("--edition is required: 5.1 or 6.0 (the funding decision names it)")?;
     let phase = phase.ok_or("--phase is required: 1 to 4")?;
     if plan.is_empty() {
-        return Err("no plan given: a ZIP or GeoJSON files".into());
+        return Err("no plan given: a ZIP, GeoJSON files or a folder".into());
     }
     Ok(Command::Check(Options { edition, phase, before, plan, format, lang }))
 }

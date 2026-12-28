@@ -4,7 +4,7 @@ description = "Every finding key of fibreplan with its values, its German and En
 weight = 35
 
 [extra]
-search_title = "GIS-NB network plan checker: every message key, German and English"
+search_title = "Message keys of the GIS-NB plan checker"
 +++
 
 <!-- Written by tests/keys.rs: `BLESS=1 cargo test --test keys`. Do not edit. -->
@@ -28,6 +28,8 @@ are in *italics*. What each rule means and its basis: [Rules](@/docs/rules.md).
 | `ExtraFile.delivery` | `files` | Dateien der digitalen Bauüberwachung, geprüft nur nach Version 6.0 in Phase 3: *files* | files of the digital construction supervision, checked only against version 6.0 in phase 3: *files* | a point cloud with the 5.1 plan |
 | `ExtraFile.macos` | – | im Archiv dürfen sich keine weiteren Dateien befinden (1.2): Metadaten von macOS (__MACOSX, ._*, .DS_Store), die beim Packen auf dem Mac entstehen | the archive must hold no other files (1.2): macOS metadata (__MACOSX, ._*, .DS_Store), made when packing on a Mac | a 5.1 archive packed on a Mac |
 | `ExtraFile.macosUnchecked` | – | weitere Dateien im Archiv, nicht geprüft: Metadaten von macOS (__MACOSX, ._*, .DS_Store), die beim Packen auf dem Mac entstehen | other files in the archive, not checked: macOS metadata (__MACOSX, ._*, .DS_Store), made when packing on a Mac | a 6.0 archive packed on a Mac |
+| `ExtraFile.loose` | `files` | Dateien des GIS neben den Layern, nicht geprüft und nicht mit einzureichen: *files* | files of the GIS beside the layers, not checked and not to be submitted: *files* | a `.qmd` of QGIS beside the layers |
+| `NotPacked` | – | Shapefiles als einzelne Teildateien: einzureichen in einem ZIP-Archiv, das nur SHP, SHX, DBF und PRJ enthält (1.2) | Shapefiles as separate files: to be submitted in one ZIP archive that holds only SHP, SHX, DBF and PRJ (1.2) | a 5.1 Shapefile as separate files |
 | `PartMissing` | `parts` | es fehlt *parts* | *parts* missing | a Shapefile without its PRJ |
 | `WrongCrs` | `crs`, `required` | Koordinatenreferenzsystem *crs*, verlangt ist *required* | coordinate reference system *crs*, *required* is required | a 5.1 layer in EPSG:25832 |
 | `WrongCrs.pointCloud` | `crs` | Koordinatenreferenzsystem *crs*, verlangt ist ETRS89 / UTM Zone 32N oder 33N (EPSG:25832, EPSG:25833) (2.4.2) | coordinate reference system *crs*, ETRS89 / UTM zone 32N or 33N (EPSG:25832, EPSG:25833) is required (2.4.2) | a point cloud in EPSG:4647 |
@@ -54,8 +56,10 @@ are in *italics*. What each rule means and its basis: [Rules](@/docs/rules.md).
 | `WrongType.integer` | – | keine ganze Zahl | not a whole number | 5.1 `anzahl_f_a` 1.5 |
 | `WrongType.number` | – | keine Zahl | not a number | 5.1 `lae_kabel` as text |
 | `WrongType.text` | – | Text erwartet, Zahl gefunden (führende Nullen gehen verloren) | text expected, number found (leading zeros are lost) | 5.1 `plz` as a number |
+| `WrongType.textBool` | – | Text erwartet, Wahrheitswert gefunden | text expected, true or false found | a 6.0 `bezeichner` that is `true` |
+| `NegativeValue` | `value` | *value*: eine Anzahl oder Länge unter null | *value*: a count or length below zero | a 6.0 `anzahl` of -3 |
 | `ValueNotAllowed` | `value` | Wert *value* nicht zulässig | value *value* not allowed | 5.1 `verb_art` 77 |
-| `DuplicateId` | `field`, `id` | *field* *id* mehrfach vergeben | *field* *id* given more than once | two 5.1 trenches with `id` 1 |
+| `DuplicateId` | `field` | *field* mehrfach vergeben | *field* given more than once | two 5.1 trenches with `id` 1 |
 | `NoGeometry` | – | Objekt ohne Geometrie | object without geometry | a 5.1 site without geometry |
 | `WrongGeometry.point` | – | Punkt-Layer, aber keine Punktgeometrie | point layer, but no point geometry | a line in 5.1 Bauten und Netztechnik |
 | `WrongGeometry.line` | – | Linien-Layer, aber keine Liniengeometrie | line layer, but no line geometry | a point in 5.1 Trassenbau |
@@ -70,12 +74,15 @@ are in *italics*. What each rule means and its basis: [Rules](@/docs/rules.md).
 | `ReferenceCycle` | `field` | *field* führt im Kreis | *field* runs in a circle | 5.1 `id_tech` in a circle |
 | `ReferenceCycle.feeding` | `field` | *field* führt im Kreis: wer wen mitversorgt, ist eindeutig abzubilden (2.5.3) | *field* runs in a circle: who feeds whom (Mitversorgung) must be shown unambiguously (2.5.3) | 6.0 Hilfstabelle Bauten_Netztechnik in a circle |
 | `ReferenceCycle.nesting` | `field` | *field* führt im Kreis: welches Leerrohr in welches eingezogen ist, muss eindeutig sein (2.5.4) | *field* runs in a circle: which duct is pulled into which must be unambiguous (2.5.4) | 6.0 ducts pulled into each other |
+| `NotFed` | – | HÜP/ApL (art 16), den keine Zeile der Hilfstabelle Bauten_Netztechnik als mitversorgt nennt (bn_id_an): jede Mitversorgung ist zu erfassen (2.5.3) | HÜP/ApL (art 16) that no row of Hilfstabelle Bauten_Netztechnik names as fed (bn_id_an): every Mitversorgung is to be recorded (2.5.3) | a 6.0 HÜP/ApL without its row in 4.3 |
+| `NotFed.idTech` | – | HÜP/ApL (art 16) mit id_tech -1: zu erwarten ist die id des Netzverteilers, der ihn versorgt | HÜP/ApL (art 16) with id_tech -1: expected is the id of the Netzverteiler that feeds it | a 5.1 HÜP/ApL with `id_tech` -1 |
 | `NotAssigned.connection` | – | weder einem Leerrohr (Verbindung_Leerrohr) noch einem Trassenabschnitt (Trasse_Verbindung) zugeordnet | assigned neither to a duct (Verbindung_Leerrohr) nor to a trench section (Trasse_Verbindung) | a 6.0 connection in no duct |
 | `NotAssigned.duct` | – | weder einem Trassenabschnitt (Trasse_Leerrohr) noch einem äußeren Leerrohr (Leerrohr_Leerrohr) zugeordnet | assigned neither to a trench section (Trasse_Leerrohr) nor to an outer duct (Leerrohr_Leerrohr) | a 6.0 duct in no trench |
 | `NotInProjectArea` | – | keine Adresse im Projektgebiet nach Vergabeverfahren | no address in Projektgebiet nach Vergabeverfahren | a 6.0 end user with an unknown `uuid` |
 | `CableInTrenchAndDuct` | – | Verbindung auch in Verbindung_Leerrohr: Trasse_Verbindung ist nicht für Kabel in einem Leerrohr zu verwenden (2.5.4) | connection also in Verbindung_Leerrohr: Trasse_Verbindung is not for cables in a duct (2.5.4) | a 6.0 connection in Trasse_Verbindung and Verbindung_Leerrohr |
 | `LengthTooShort` | `given`, `drawn` | *given* m, kürzer als die Linie mit *drawn* m | *given* m, shorter than the line of *drawn* m | 5.1 `lae_kabel` 1 m |
 | `LengthTooShort.times` | `given`, `drawn`, `times`, `expected` | *given* m, die Linie mit *drawn* m mal anzahl *times* ergibt *expected* m | *given* m, the line of *drawn* m times anzahl *times* gives *expected* m | 5.1 `lae_lr` of one duct for two (`anzahl` 2) |
+| `FibreCount` | `all`, `art`, `fibres` | *all* Fasern passen nicht zu verb_art *art*: *fibres* Fasern je Kabel | *all* fibres do not fit verb_art *art*: *fibres* fibres per cable | 100 fibres on a cable of 144 |
 | `ReserveTooLarge.fibres` | `reserve`, `all` | Reserve *reserve* größer als anzahl_f_a *all* | reserve *reserve* larger than anzahl_f_a *all* | 5.1 `f_a_reserv` over `anzahl_f_a` |
 | `ReserveTooLarge.ducts` | `reserve`, `all` | Reserve *reserve* größer als lr_anzahl mal anzahl (*all*) | reserve *reserve* larger than lr_anzahl times anzahl (*all*) | 5.1 `lr_reserv` over `lr_anzahl` |
 | `LooseEnd` | – | Linienende ohne Punkt aus Bauten und Netztechnik und ohne Anschluss an eine andere Linie | line end without a point of Bauten und Netztechnik and without a link to another line | 5.1 lines that end at no site |
@@ -87,10 +94,11 @@ are in *italics*. What each rule means and its basis: [Rules](@/docs/rules.md).
 | `TrenchOverExistingDuct` | – | Trassenbau entlang eines vor Ausbau vorhandenen Leerrohrs (zustand 1, 3 oder 4) ohne neues Leerrohr | Trassenbau along a duct present before the build-out (zustand 1, 3 or 4) without a new duct | Trassenbau along an existing 5.1 duct |
 | `CheckSkipped.pieces` | `pieces` | Lage zu Trassen und Leerrohren nicht geprüft: mehr als *pieces* Linienstücke | position relative to trenches and ducts not checked: more than *pieces* line pieces | a 5.1 plan of more than 5 000 000 line pieces in trenches and ducts (provoked in `src/check/network.rs`) |
 | `CheckSkipped.work` | – | Lage zu Trassen und Leerrohren nicht zu Ende geprüft: Netz zu groß für diese Prüfung | position relative to trenches and ducts not fully checked: network too large for this check | a 5.1 plan whose lines need more than 200 000 000 steps to compare (provoked in `src/check/network.rs`) |
+| `CheckSkipped.ends` | – | Linienenden nicht zu Ende geprüft: Netz zu groß für diese Prüfung | line ends not fully checked: network too large for this check | a layer with loose ends and more than 5 000 000 line pieces (provoked in `src/check/network.rs`) |
 | `CheckSkipped.crs` | – | Koordinatenreferenzsystem nicht geprüft: es steht hinter dem gelesenen Anfang der Datei | coordinate reference system not checked: it comes after the part of the file read | a point cloud whose coordinate system lies beyond the bytes read |
 | `CheckSkipped.previous` | `edition` | vorige Einreichung nicht verglichen: sie hat keinen Layer der Version *edition* | previous submission not compared: it has no layer of version *edition* | a 5.1 plan as the previous submission of a 6.0 plan |
 | `IdGone` | – | in der vorigen Einreichung vorhanden, jetzt nicht mehr | in the previous submission, gone now | a 5.1 trench gone since the previous submission |
-| `IdChanged` | `old`, `new` | in der vorigen Einreichung *old*, jetzt *new* am selben Ort: die ID ist für dasselbe Objekt beizubehalten | *old* in the previous submission, now *new* at the same place: the id is kept for the same object | a 5.1 trench with a new `id` |
+| `IdChanged` | `changes` | andere ID als in der vorigen Einreichung am selben Ort: *changes*; die ID ist für dasselbe Objekt beizubehalten | another id than in the previous submission at the same place: *changes*; the id is kept for the same object | a 5.1 trench with a new `id` |
 | `NoConnectionPoint` | – | keine HÜP/ApL (art 16) in Bauten und Netztechnik mit dieser uuid | no HÜP/ApL (art 16) in Bauten und Netztechnik with this uuid | a 6.0 address no HÜP/ApL names |
 | `CoordinatesSwapped` | – | x und y vertauscht: x ist laut Tabelle die geografische Breite, y die Länge (3.1.1); die Punkte wurden so gelesen | x and y swapped: by the table x is the latitude, y the longitude (3.1.1); the points were read that way | the address list with `x` and `y` swapped |
 | `Encoding` | – | nicht in UTF-8, als Windows-1252 gelesen: die Onlineplattform erwartet UTF-8 | not UTF-8, read as Windows-1252: the online platform expects UTF-8 | the address list in Windows-1252 |
@@ -117,7 +125,7 @@ are in *italics*. What each rule means and its basis: [Rules](@/docs/rules.md).
 | `ExifMissing.position` | – | EXIF ohne Koordinaten (Breiten- und Längengrad, EPSG:4326) (2.4.2) | EXIF without coordinates (latitude and longitude, EPSG:4326) (2.4.2) | a photo without its position |
 | `FewPhotos` | `photos`, `length` | *photos* Fotos für *length* m Trajektorie: die Bilddokumentation soll flächendeckend erfolgen, ca. alle zwei Meter (2.4.2) | *photos* photos for *length* m of trajectory: the photos are to cover the section, about every two metres (2.4.2) | two photos along 40 m |
 | `AccuracyTooLow` | `value` | gemessene Lagegenauigkeit *value* m, verlangt sind höchstens 0,10 m (2.4.2) | measured positional accuracy *value* m, at most 0.10 m is required (2.4.2) | vector data stating 20 cm |
-| `Unreadable.shapefilePart` | – | Teil eines Shapefiles; alle Teildateien gehören zusammen in ein ZIP-Archiv (5.1 1.2) | part of a Shapefile; all its parts belong together in one ZIP archive (5.1 1.2) | an SHP on its own |
+| `Unreadable.shapefilePartTwice` | – | Teil eines Shapefiles doppelt angegeben | part of a Shapefile given twice | the same DBF added twice |
 | `Unreadable.shpDbfCount` | `shapes`, `records` | SHP mit *shapes* Objekten, DBF mit *records* Datensätzen | SHP with *shapes* objects, DBF with *records* records | an SHP of two points with a DBF of one record |
 | `Unreadable.shpTooShort` | – | SHP-Datei zu kurz | SHP file too short | an SHP cut off in a record |
 | `Unreadable.shpNegativeCount` | – | SHP-Datei: negative Anzahl | SHP file: negative count | an SHP record of negative length |
@@ -134,6 +142,7 @@ are in *italics*. What each rule means and its basis: [Rules](@/docs/rules.md).
 | `Unreadable.zipInflate` | – | nicht zu entpacken | cannot be unpacked | an entry that does not inflate |
 | `Unreadable.zipMethod` | `method` | Kompression *method* wird nicht unterstützt | compression *method* is not supported | an entry compressed with method 12 (bzip2) |
 | `Unreadable.zipLength` | – | Länge stimmt nicht | length does not match | an entry shorter than its stated size |
+| `Unreadable.zipChecksum` | – | beschädigt: Prüfsumme (CRC-32) stimmt nicht | damaged: the checksum (CRC-32) does not match | an entry with one bit flipped |
 | `Unreadable.geojsonLines` | – | GeoJSON zeilenweise (ein Objekt je Zeile): dabei gehen die Geometrietypen verloren, verlangt ist eine FeatureCollection | GeoJSON line by line (one object per line): the geometry types get lost, a FeatureCollection is required | GeoJSON with one feature per line |
 | `Unreadable.geojsonFeature` | – | ein einzelnes Feature, verlangt ist eine FeatureCollection | a single Feature, a FeatureCollection is required | a single Feature |
 | `Unreadable.geojsonNoCollection` | – | keine FeatureCollection | not a FeatureCollection | a GeoJSON geometry alone |

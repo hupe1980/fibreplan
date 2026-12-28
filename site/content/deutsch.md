@@ -1,15 +1,15 @@
 +++
 title = "fibreplan"
-description = "Netzplan nach GIS-Nebenbestimmungen 5.1 und 6.0 prüfen: kostenlos, im Browser, ohne Upload. Pflichtfelder je Phase, Referenzen, Geometrie, ids über die Phasen, die dBÜ-Lieferung in Phase 3."
+description = "Netzplan der Gigabitförderung nach GIS-Nebenbestimmungen 5.1 und 6.0 prüfen: kostenlos, im Browser, ohne Upload. Pflichtfelder, Referenzen, Geometrie, dBÜ."
 template = "index.html"
 path = "de"
 
 [extra]
 lang = "de"
 landing = true
-search_title = "Netzplan prüfen nach GIS-Nebenbestimmungen 5.1 und 6.0 – kostenlos, ohne Upload | fibreplan"
+search_title = "Netzplan prüfen: GIS-Nebenbestimmungen 5.1 und 6.0 · fibreplan"
 alternates = [{ lang = "en", path = "@/_index.md" }, { lang = "de", path = "@/deutsch.md" }]
-software = "Prüft Netzpläne der Gigabitförderung nach den GIS-Nebenbestimmungen 5.1 und 6.0: Layer, Pflichtfelder je Phase, Werte, Referenzen und Hilfstabellen, Geometrie, ids über die Phasen und die digitale Bauüberwachung (dBÜ) in Phase 3. Im Browser ohne Upload, auf der Kommandozeile oder als Rust-Bibliothek."
+software = "Prüft Netzpläne der Gigabitförderung nach den GIS-Nebenbestimmungen 5.1 und 6.0: Layer, Pflichtfelder je Phase, Werte, Referenzen und Hilfstabellen, Geometrie, ids über die Phasen und die digitale Bauüberwachung (dBÜ) in Phase 3. Im Browser ohne Upload, auf der Kommandozeile, in Python oder als Rust-Bibliothek."
 eyebrow = "Kostenlos · Open Source · ohne Upload"
 h1 = "Netzplan prüfen,"
 h1_accent = "bevor der Projektträger es tut"
@@ -32,7 +32,7 @@ value = "5.1 + 6.0"
 label = "beide geltenden Versionen, jede mit ihren Tabellen"
 
 [[extra.stats]]
-value = "50"
+value = "54"
 label = "Regeln, jede mit ihrer Grundlage im Text"
 
 [[extra.stats]]
@@ -49,11 +49,11 @@ text = "Die Version nennt der Zuwendungsbescheid, die Phase ist der Verfahrenssc
 
 [[extra.steps]]
 title = "Netzplan ablegen"
-text = "Ein ZIP mit Shapefiles oder GeoJSON, die GeoJSON-Dateien selbst oder in 6.0 Phase 3 den Ordner eines Scans. Mit der vorigen Einreichung werden geänderte ids genannt."
+text = "Ein ZIP mit Shapefiles oder GeoJSON, die GeoJSON-Dateien selbst, der Ordner, den Ihr GIS exportiert hat, oder in 6.0 Phase 3 den Ordner eines Scans. Mit der vorigen Einreichung werden geänderte ids genannt."
 
 [[extra.steps]]
 title = "Befunde beheben"
-text = "Fehler verletzen die GIS-NB, Hinweise nennen, wonach Prüfer fragen. Bericht als JSON speichern, oder die Befunde als GeoJSON, um sie in QGIS auf dem Netzplan zu sehen."
+text = "Fehler verletzen die GIS-NB, Hinweise nennen, wonach Prüfer fragen. Die Karte zeigt jeden an seiner Stelle; der Bericht lässt sich als JSON speichern, die Befunde als GeoJSON für QGIS."
 
 [[extra.features]]
 title = "Die GIS-NB entscheiden"
@@ -77,7 +77,7 @@ text = "Archive werden höchstens auf 1 GiB entpackt, GeoJSON wird gestreamt, je
 
 [[extra.features]]
 title = "Für Skripte und CI"
-text = "Eine Kommandozeile mit Text, JSON oder GeoJSON und Exit-Codes, dazu eine Rust-Bibliothek ohne eigenes I/O."
+text = "Eine Kommandozeile mit Text, JSON oder GeoJSON und Exit-Codes, dazu ein Python-Paket mit typisierten Befunden und eine Rust-Bibliothek ohne eigenes I/O."
 
 [[extra.faq]]
 q = "Was sind die GIS-Nebenbestimmungen?"
@@ -108,12 +108,16 @@ q = "Werden die Hilfstabellen der Version 6.0 geprüft?"
 a = "Ja. Jede Referenz in Bauten_Netztechnik, Trasse_Verbindung, Trasse_Leerrohr, Leerrohr_Leerrohr und Verbindung_Leerrohr muss auf eine vorhandene ID zeigen; Zyklen in Bauten_Netztechnik und Leerrohr_Leerrohr sind Fehler (2.5.3, 2.5.4). Verbindungen ohne Leerrohr und Trasse sind Hinweise, ebenso ein Kabel in Trasse_Verbindung und Verbindung_Leerrohr zugleich."
 
 [[extra.faq]]
+q = "Wie prüfe ich einen Netzplan aus QGIS?"
+a = "Exportieren Sie jeden Layer als Shapefile (5.1, EPSG:4258) oder GeoJSON (6.0, EPSG:4326) in einen Ordner und ziehen Sie den Ordner auf den Prüfer, oder nennen Sie ihn auf der Kommandozeile. Für die Einreichung nach 5.1 gehören nur die Dateien SHP, SHX, DBF und PRJ in ein ZIP."
+
+[[extra.faq]]
 q = "Warum ist eine .cpg-Datei nach 5.1 ein Fehler?"
 a = "Version 5.1 (1.2) erlaubt im Archiv nur SHP, SHX, DBF und PRJ: „In diesem Archiv dürfen sich keine weiteren Dateien befinden.“ QGIS und ArcGIS legen eine .cpg, oft auch .qmd, .sbn oder .shp.xml neben jeden Layer; macOS fügt beim Packen __MACOSX hinzu. fibreplan liest die .cpg trotzdem für die Umlaute und nennt alle solchen Dateien in einem Fehler, damit Sie wissen, was nicht ins ZIP gehört. Version 6.0 kennt diese Regel nicht: dort ist es ein Hinweis."
 
 [[extra.faq]]
 q = "Kann ich die Befunde auf der Karte sehen?"
-a = "Ja. Speichern Sie im Prüfer „Befunde als GeoJSON“ oder rufen Sie fibreplan mit --format geojson auf, und öffnen Sie die Datei in QGIS über Ihrem Netzplan. Jeder Befund ist ein Punkt an seiner Stelle, etwa ein Linienende ohne Anschluss; enden Trasse, Leerrohr und Kabel an derselben Stelle, teilen sie den Punkt."
+a = "Ja. Der Prüfer zeichnet den Netzplan und seine Befunde in Ihrem Browser, ohne Hintergrundkarte: so erfährt kein Kartendienst, wo das Netz liegt. Oder speichern Sie im Prüfer „Befunde als GeoJSON“ oder rufen Sie fibreplan mit --format geojson auf, und öffnen Sie die Datei in QGIS über Ihrem Netzplan. Jeder Befund ist ein Punkt an seiner Stelle, etwa ein Linienende ohne Anschluss; enden Trasse, Leerrohr und Kabel an derselben Stelle, teilen sie den Punkt."
 
 [[extra.faq]]
 q = "Heißt ein Bericht ohne Fehler, dass der Netzplan angenommen wird?"

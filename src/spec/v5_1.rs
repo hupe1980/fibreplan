@@ -10,7 +10,8 @@ const DUCT_KINDS: &[i64] = &[1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16, 21, 22, 2
 macro_rules! area {
     ($p:expr; $($extra:expr),*; $($tail:expr),*) => {
         &[
-            text("uuid", $p),
+            // "Bei Adressen ohne uuid" it is assigned on submission.
+            text("uuid", $p).with(Need::Optional),
             text("stra_name", $p),
             int("nr", $p, &[]),
             text("nr_zusatz", $p).with(Need::Optional),

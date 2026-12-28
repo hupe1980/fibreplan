@@ -13,18 +13,19 @@
 //! | `add(slot, name, name_len, data, data_len, size: u64) -> u32` | slot 0 the plan, 1 the previous submission; `data` the file or its head, `size` its true size; 0 added, 1 unreadable (named in the next result) |
 //! | `check(edition, phase, lang) -> u64` | `ptr << 32 \| len` of the report JSON, compared with the previous submission if one was added; edition 51 or 60, phase 1–4, lang 0 German or 1 English |
 //! | `geojson() -> u64` | `ptr << 32 \| len` of the findings of the last `check` as GeoJSON, in its language |
+//! | `map() -> u64` | `ptr << 32 \| len` of the lines and points of the plan last checked, to draw: see [`drawing`] |
 
 #![deny(unsafe_code, clippy::undocumented_unsafe_blocks)]
 
 use std::sync::Mutex;
 
-use fibreplan::{Edition, Error, Lang, Phase, Plan, Report};
+use fibreplan::{Coord, Edition, Error, Geometry, Lang, LayerKind, Phase, Plan, Report};
 
 struct State {
     plan: Plan,
     previous: Option<Plan>,
     unreadable: Vec<Error>,
-    last: Option<(Report, Lang)>,
+    last: Option<(Report, Lang, Edition)>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -140,14 +141,68 @@ pub extern "C" fn geojson() -> u64 {
 
 /// The findings of the last check as GeoJSON; an empty collection before one.
 pub fn findings() -> String {
-    with_state(|s| s.last.as_ref().map(|(report, lang)| report.to_geojson(*lang)))
+    with_state(|s| s.last.as_ref().map(|(report, lang, _)| report.to_geojson(*lang)))
         .unwrap_or_else(|| r#"{"type":"FeatureCollection","features":[]}"#.to_string())
 }
 
-/// Hands a string to the page as `ptr << 32 | len`.
-fn give(text: String) -> u64 {
-    let len = text.len();
-    let ptr = Box::into_raw(text.into_bytes().into_boxed_slice()) as *mut u8;
+/// The plan of the last [`check`] as [`drawing`] writes it, `ptr << 32 | len`; free it with [`dealloc`].
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn map() -> u64 {
+    give(
+        with_state(|s| s.last.as_ref().map(|(_, _, edition)| drawing(&s.plan, *edition))).unwrap_or_default(),
+    )
+}
+
+/// The lines and points of a plan as little-endian numbers: the corner x, y as two `f64`, then per part four-byte
+/// words: the kind (0 point, 1 trench, 2 duct, 3 connection, 4 other line or outline) and the count n as `u32`, and n
+/// pairs x, y as `f32` from the corner. Empty when nothing can be drawn. Positions that are not finite are left out.
+pub fn drawing(plan: &Plan, edition: Edition) -> Vec<u8> {
+    let finite = |c: &&Coord| c.x.is_finite() && c.y.is_finite();
+    let geometries =
+        || plan.layers.iter().flat_map(|l| l.features.iter().filter_map(|f| f.geometry.as_ref()));
+    let mut corner = Coord { x: f64::INFINITY, y: f64::INFINITY };
+    for c in geometries().flat_map(Geometry::coords).filter(finite) {
+        corner = Coord { x: corner.x.min(c.x), y: corner.y.min(c.y) };
+    }
+    let mut out = Vec::new();
+    if !corner.x.is_finite() {
+        return out;
+    }
+    out.extend(corner.x.to_le_bytes());
+    out.extend(corner.y.to_le_bytes());
+    for layer in &plan.layers {
+        let line = match layer.kind(edition) {
+            Some(LayerKind::Trenches) => 1,
+            Some(LayerKind::Ducts) => 2,
+            Some(LayerKind::Connections) => 3,
+            _ => 4,
+        };
+        let mut part = |kind: u32, points: &[Coord]| {
+            let n = points.iter().filter(finite).count() as u32;
+            out.extend(kind.to_le_bytes());
+            out.extend(n.to_le_bytes());
+            for c in points.iter().filter(finite) {
+                out.extend(((c.x - corner.x) as f32).to_le_bytes());
+                out.extend(((c.y - corner.y) as f32).to_le_bytes());
+            }
+        };
+        for geometry in layer.features.iter().filter_map(|f| f.geometry.as_ref()) {
+            match geometry {
+                Geometry::Points(points) => part(0, points),
+                Geometry::Lines(parts) => parts.iter().for_each(|p| part(line, p)),
+                Geometry::Polygons(rings) => rings.iter().for_each(|p| part(4, p)),
+            }
+        }
+    }
+    out
+}
+
+/// Hands bytes to the page as `ptr << 32 | len`.
+fn give(bytes: impl Into<Vec<u8>>) -> u64 {
+    let bytes = bytes.into().into_boxed_slice();
+    let len = bytes.len();
+    let ptr = Box::into_raw(bytes) as *mut u8;
     ((ptr as usize as u64) << 32) | len as u64
 }
 
@@ -176,7 +231,7 @@ pub fn report(edition: u32, phase: u32, lang: u32) -> String {
             report.extend(fibreplan::compare(previous, &s.plan, edition));
         }
         let json = report.to_json(lang);
-        s.last = Some((report, lang));
+        s.last = Some((report, lang, edition));
         json
     })
 }
@@ -250,6 +305,13 @@ mod tests {
         reset();
         assert_eq!(add_file(0, name, now.as_bytes(), now.len() as u64), 0);
         assert!(!report(60, 4, 1).contains("IdGone"), "gone after a reset");
+
+        // The map: the corner, then one point at it.
+        let drawn = with_state(|s| drawing(&s.plan, Edition::V6_0));
+        let mut one = [9.5f64.to_le_bytes(), 51f64.to_le_bytes()].concat();
+        one.extend([0u32, 1, 0, 0].iter().flat_map(|n| n.to_le_bytes()));
+        assert_eq!(drawn, one);
+        assert!(drawing(&Plan::new(), Edition::V6_0).is_empty());
 
         // Heads: a point cloud is read from its first bytes and its true size, a GeoJSON whole.
         assert_eq!(head_len_of("scan.laz"), 1 << 20);

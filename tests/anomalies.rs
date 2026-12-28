@@ -68,7 +68,17 @@ fn two_connection_points_at_one_building() {
         let id = if edition == Edition::V5_1 { "id" } else { "b_n_id" };
         second.set(id, if edition == Edition::V5_1 { Value::Integer(99) } else { Value::text("BN-99") });
         second.geometry = Some(Geometry::Points(vec![Coord { x: 9.503, y: 51.001 + 1.0 / 110_574.0 }]));
-        facilities.features.push(second);
+        // Fed like the others, so only its place is a finding.
+        if edition == Edition::V5_1 {
+            second.set("id_tech", Value::Integer(4));
+            facilities.features.push(second);
+        } else {
+            facilities.features.push(second);
+            let links = layer(&mut plan, edition, LayerKind::FacilityLinks);
+            let mut row = links.features[0].clone();
+            row.set("bn_id_an", Value::text("BN-99"));
+            links.features.push(row);
+        }
         let got = warnings(&plan, edition);
         assert_eq!(got, [(Rule::SeveralConnectionPoints, Some(LayerKind::Facilities), vec![last, last + 1])]);
     }

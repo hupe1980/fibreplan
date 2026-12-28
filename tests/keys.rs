@@ -180,7 +180,12 @@ struct Case {
 }
 
 /// Keys that need a plan too large for a test of the whole program: provoked by a unit test with a small budget.
-const UNIT: [(Key, &str, &str); 2] = [
+const UNIT: [(Key, &str, &str); 3] = [
+    (
+        Key::CheckSkippedEnds,
+        "a layer with loose ends and more than 5 000 000 line pieces",
+        "src/check/network.rs",
+    ),
     (
         Key::CheckSkippedPieces,
         "a 5.1 plan of more than 5 000 000 line pieces in trenches and ducts",
@@ -271,6 +276,22 @@ fn cases() -> Vec<Case> {
         WrongTypeNumber: "5.1 `lae_kabel` as text" => set(V5_1, Connections, 0, "lae_kabel", Value::text("lang"));
         WrongTypeText: "5.1 `plz` as a number" => set(V5_1, TenderArea, 0, "plz", Value::Integer(1067));
         ValueNotAllowed: "5.1 `verb_art` 77" => set(V5_1, Connections, 0, "verb_art", Value::Integer(77));
+        ExtraFileLoose: "a `.qmd` of QGIS beside the layers" => {
+            let mut plan = p51();
+            plan.add("3.2.2.1 Trassenbau.qmd", b"<qgis/>").unwrap();
+            keys(&check(&plan, V5_1, FinalReport))
+        };
+        NotPacked: "a 5.1 Shapefile as separate files" => {
+            let mut plan = Plan::new();
+            plan.add("3.2.2.1 Trassenbau.shp", b"").unwrap();
+            keys(&check(&plan, V5_1, FinalReport))
+        };
+        WrongTypeTextBool: "a 6.0 `bezeichner` that is `true`" =>
+            set(V6_0, Facilities, 0, "bezeichner", Value::Bool(true));
+        NegativeValue: "a 6.0 `anzahl` of -3" => set(V6_0, Ducts, 0, "anzahl", Value::Integer(-3));
+        FibreCount: "100 fibres on a cable of 144" => set(V6_0, Connections, 0, "anzahl_f_a", Value::Integer(100));
+        NotFed: "a 6.0 HÜP/ApL without its row in 4.3" => changed(V6_0, |p| { features(p, V6_0, FacilityLinks).pop(); });
+        NotFedIdTech: "a 5.1 HÜP/ApL with `id_tech` -1" => set(V5_1, Facilities, 4, "id_tech", Value::Integer(-1));
         DuplicateId: "two 5.1 trenches with `id` 1" => set(V5_1, Trenches, 1, "id", Value::Integer(1));
         NoGeometry: "a 5.1 site without geometry" => geometry(V5_1, Facilities, 0, None);
         WrongGeometryPoint: "a line in 5.1 Bauten und Netztechnik" =>
@@ -374,7 +395,11 @@ fn cases() -> Vec<Case> {
             delivery(|f| { f.insert("photo-01.jpg".into(), common::jpeg(true, None)); });
         FewPhotos: "two photos along 40 m" => delivery(|f| f.retain(|n, _| !n.starts_with("photo-") || n.as_str() < "photo-03"));
         AccuracyTooLow: "vector data stating 20 cm" => delivery(|f| edit(f, "vector.geojson", "0.05", "0.2"));
-        ShapefilePart: "an SHP on its own" => read("3.2.2.1 Trassenbau.shp", b"");
+        ShapefilePartTwice: "the same DBF added twice" => {
+            let mut plan = Plan::new();
+            plan.add("3.2.2.1 Trassenbau.dbf", b"").unwrap();
+            vec![plan.add("3.2.2.1 Trassenbau.DBF", b"").unwrap_err().message.key()]
+        };
         ShpDbfCount: "an SHP of two points with a DBF of one record" =>
             shapefile(&common::shp(&[(9.5, 51.0), (9.6, 51.0)]), &dbf_one());
         ShpTooShort: "an SHP cut off in a record" => {
@@ -443,6 +468,12 @@ fn cases() -> Vec<Case> {
             read("plan.zip", &common::zip_with(&[("a.geojson", b"{}", 12, 2)]));
         ZipLength: "an entry shorter than its stated size" =>
             read("plan.zip", &common::zip_with(&[("a.geojson", b"{}", 0, 3)]));
+        ZipChecksum: "an entry with one bit flipped" => {
+            let mut zip = common::zip(&[("a.geojson", b"{}")]);
+            let at = zip.windows(2).position(|w| w == b"{}").unwrap();
+            zip[at] ^= 1;
+            read("plan.zip", &zip)
+        };
         GeoJsonLines: "GeoJSON with one feature per line" =>
             geojson("{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}\n{\"type\":\"Feature\",\"properties\":{},\"geometry\":null}\n");
         GeoJsonFeature: "a single Feature" => geojson(r#"{"type":"Feature","properties":{},"geometry":null}"#);
@@ -522,7 +553,7 @@ fn every_key_is_provoked_and_published() {
     assert!(missing.is_empty(), "no case for {missing:?}");
 
     let mut page = String::from(
-        "+++\ntitle = \"Message keys\"\ndescription = \"Every finding key of fibreplan with its values, its German and English text, and a plan that provokes it.\"\nweight = 35\n\n[extra]\nsearch_title = \"GIS-NB network plan checker: every message key, German and English\"\n+++\n\n",
+        "+++\ntitle = \"Message keys\"\ndescription = \"Every finding key of fibreplan with its values, its German and English text, and a plan that provokes it.\"\nweight = 35\n\n[extra]\nsearch_title = \"Message keys of the GIS-NB plan checker\"\n+++\n\n",
     );
     page.push_str(
         "<!-- Written by tests/keys.rs: `BLESS=1 cargo test --test keys`. Do not edit. -->\n\n\

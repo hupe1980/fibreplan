@@ -1,5 +1,7 @@
 //! The `fibreplan` command.
 
+mod common;
+
 use std::process::{Command, Output};
 
 fn fibreplan(args: &[&str]) -> Output {
@@ -49,20 +51,38 @@ fn geojson_files_make_one_plan() {
     assert!(text.contains("Bauten und Netztechnik: fehlt; für die Phase 4"));
 }
 
-#[test]
-fn loose_shapefile_parts_name_the_zip() {
-    let dir = std::env::temp_dir().join(format!("fibreplan-shp-{}", std::process::id()));
+/// A new folder with the plan of 5.1 as a GIS exports it: the parts of each Shapefile side by side.
+fn exported(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("fibreplan-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("3.2.2.1 Trassenbau.shp");
-    std::fs::write(&file, b"").unwrap();
-    let out = fibreplan(&["-e", "5.1", "-p", "4", file.to_str().unwrap()]);
+    let archive = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/plan.zip")).unwrap();
+    for (name, data) in common::entries(&archive) {
+        std::fs::write(dir.join(name), data).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn a_folder_as_the_gis_exports_it() {
+    let dir = exported("folder");
+    std::fs::write(dir.join("3.2.2.1 Trassenbau.qmd"), b"<qgis/>").unwrap();
+    std::fs::write(dir.join(".DS_Store"), b"\0").unwrap();
+    let out = fibreplan(&["-e", "5.1", "-p", "4", dir.to_str().unwrap()]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains("einzureichen in einem ZIP-Archiv") && text.contains("Trassenbau.qmd"), "{text}");
+    assert_eq!(text.matches("Hinweis").count(), 3, "two findings and the summary: {text}");
+}
+
+#[test]
+fn a_file_of_no_known_type_in_a_folder() {
+    let dir = exported("unknown");
+    std::fs::write(dir.join("Netz.gpkg"), b"SQLite").unwrap();
+    let out = fibreplan(&["-e", "5.1", "-p", "4", dir.to_str().unwrap()]);
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(out.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("Trassenbau.shp: Teil eines Shapefiles") && stderr.contains("ZIP-Archiv (5.1 1.2)"),
-        "{stderr}"
-    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Netz.gpkg"));
 }
 
 #[test]

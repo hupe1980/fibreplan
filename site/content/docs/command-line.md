@@ -1,19 +1,18 @@
 +++
 title = "Command line"
-description = "fibreplan on the command line: options, reports in German or English, exit status, JSON with message keys, findings as GeoJSON for QGIS, and a check in CI."
+description = "Check GIS-NB network plans in scripts and CI: options, exit status, reports in German or English, JSON with stable keys, findings as GeoJSON for QGIS."
 weight = 40
 
 [extra]
-search_title = "fibreplan command line: check GIS-NB network plans in scripts and CI"
+search_title = "Command line: check GIS-NB network plans"
 +++
 
 ## Install
 
 ```sh
-cargo install fibreplan
+cargo install fibreplan   # needs Rust 1.88 or newer, builds without C
+pip install fibreplan     # or from Python, with the same options and exit statuses
 ```
-
-It needs Rust 1.88 or newer and builds without C.
 
 ## Usage
 
@@ -32,7 +31,8 @@ fibreplan --edition <5.1|6.0> --phase <1-4> [--before <plan>]... [--format <F>] 
 | `-V`, `--version` | the version and the editions it knows |
 
 A plan is one ZIP (Shapefiles or GeoJSON), or several GeoJSON files that together make one plan; a folder stands for
-the files in it. Shapefiles only come in a ZIP, as 5.1 1.2 requires; a loose `.shp` is refused with that hint. The
+the files in it, not for its subfolders. The parts of Shapefiles as a GIS exports them are checked without packing; a
+Hinweis says that 5.1 (1.2) asks for one ZIP archive when they are submitted. The
 address list of 5.1 phase 1 may be the CSV the online platform takes (`;` or `,`, decimal comma or point, UTF-8 or
 Windows-1252). In 6.0 phase 3 the plan is the delivery of the [digital construction supervision](@/docs/delivery.md):
 of a point cloud, mesh or photo only the first bytes are read, so a scan of gigabytes is checked in a moment.
@@ -42,6 +42,7 @@ fibreplan -e 5.1 -p 3 zwischennachweis-2026.zip
 fibreplan -e 6.0 -p 2 netzplan/*.geojson
 fibreplan -e 6.0 -p 4 --before planung.zip verwendungsnachweis.zip
 fibreplan -e 6.0 -p 3 scan-2027-03-14/
+fibreplan -e 5.1 -p 2 qgis-export/
 fibreplan -e 5.1 -p 1 adressen.csv
 fibreplan -e 5.1 -p 2 --lang en netzplan.zip
 ```
@@ -52,6 +53,9 @@ GIS-NB 5.1, phase 2 (Planung): 0 errors, 1 warning
 Counts: Projektgebiet nach Markterkundungsverfahren 2 addresses, Endverbraucher 2, HÜP/ApL 2
 Warning in 3.2.2.1 Trassenbau: line end without a point of Bauten und Netztechnik and without a link to another line – object 4 (id 4) at 9.504000, 51.001000
 ```
+
+The text writes ten findings of one kind and counts the rest, so a mistake made in every object does not bury the
+others; the JSON has them all.
 
 ## Exit status
 
@@ -76,7 +80,7 @@ Try 'fibreplan --help' for more.
 `key` and the typed `values` that fill its `message`, so a program needs no text of its own: see
 [message keys](@/docs/keys.md). A finding names its
 layer by its kind, its section and title in the edition, and its file name without extension; each object by its
-position in the layer (`index`, from 0), its id, and where the finding is (`position`, longitude and latitude as in
+record number in the file (`index`, from 0, as a GIS counts), its id, and where the finding is (`position`, longitude and latitude as in
 the file; `null` for tables).
 
 ```json

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use super::{Arg, At, Finding, Findings, Key, Message, SAME_PLACE, Term, id_key, integer, targets};
 use crate::geo::{self, Grid};
 use crate::plan::{Coord, Feature, Geometry, Layer, Plan};
-use crate::spec::{Edition, LayerKind};
+use crate::spec::{Edition, LayerKind, Phase};
 
 use LayerKind::*;
 
@@ -50,7 +50,12 @@ fn noun(kind: LayerKind) -> Term {
     }
 }
 
-pub(super) fn check(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out: &mut Findings) {
+pub(super) fn check(
+    layers: &BTreeMap<LayerKind, &Layer>,
+    edition: Edition,
+    phase: Phase,
+    out: &mut Findings,
+) {
     let (references, cycles) = match edition {
         Edition::V5_1 => (REFERENCES_5_1, CYCLES_5_1),
         Edition::V6_0 => (REFERENCES_6_0, CYCLES_6_0),
@@ -91,6 +96,9 @@ pub(super) fn check(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out:
             find_cycles(&At::new(layer, kind, edition), from, to, out);
         }
     }
+    if phase == Phase::FinalReport {
+        not_fed(layers, edition, out);
+    }
     match edition {
         Edition::V5_1 => connection_points(layers, out),
         Edition::V6_0 => {
@@ -120,6 +128,32 @@ fn connection_points(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings) {
                 };
                 out.push(at.finding(Some("id_netze"), Some(i), message));
             }
+        }
+    }
+}
+
+/// An HÜP/ApL that nothing feeds: in 5.1 one whose `id_tech` says -1, where the checklist expects the distributor; in
+/// 6.0 one that no row of 4.3 names, which 2.5.3 asks to hold every such relation.
+fn not_fed(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out: &mut Findings) {
+    let Some(&facilities) = layers.get(&Facilities) else { return };
+    let (art, id_tech) = (facilities.column("art"), facilities.column("id_tech"));
+    let id = Facilities.id_field(edition).and_then(|f| facilities.column(f));
+    let fed = ids(layers, &[(FacilityLinks, "bn_id_an")]);
+    let at = At::new(facilities, Facilities, edition);
+    for (i, f) in facilities.features.iter().enumerate() {
+        if integer(f.at(art)) != Some(16) {
+            continue;
+        }
+        let (field, key, alone) = match (edition, &fed) {
+            (Edition::V5_1, _) => ("id_tech", Key::NotFedIdTech, integer(f.at(id_tech)) == Some(-1)),
+            (Edition::V6_0, Some(fed)) => {
+                ("b_n_id", Key::NotFed, id_key(f.at(id)).is_some_and(|id| !fed.contains(&id)))
+            }
+            // Without 4.3 the layer is missing, which is said once.
+            (Edition::V6_0, None) => return,
+        };
+        if alone {
+            out.push(at.finding(Some(field), Some(i), Message::new(key)));
         }
     }
 }
@@ -304,11 +338,12 @@ fn not_in_project_area(layers: &BTreeMap<LayerKind, &Layer>, out: &mut Findings)
 /// Compares a plan with the previous submission: ids are kept for the same object across the phases (5.1 3.2, 6.0
 /// 2.3 and 2.5.2).
 ///
-/// An object of the previous plan whose id is gone, while exactly one new object of the layer lies at its place (a
-/// point within [`SAME_PLACE`](super::SAME_PLACE), a line with as many positions and the same ends), is
-/// [`Rule::IdChanged`](super::Rule::IdChanged) on the new object, with the old and the new id. Every other id that is
-/// gone is [`Rule::IdGone`](super::Rule::IdGone) on the previous object. A previous submission whose network is of
-/// the other edition is not compared, and one warning says so.
+/// An object that keeps its id and its place is settled. Of the others, an old object whose id is gone or now names an
+/// object elsewhere is paired with the one new object at its place (a point within [`SAME_PLACE`](super::SAME_PLACE), a
+/// line with as many positions and the same ends), if each has only the other: these pairs are one
+/// [`Rule::IdChanged`](super::Rule::IdChanged) per layer. An id that is gone without a pair is
+/// [`Rule::IdGone`](super::Rule::IdGone) on the previous object; an object that kept its id and moved is no finding. A
+/// previous submission whose network is of the other edition is not compared, and one warning says so.
 pub fn compare(previous: &Plan, plan: &Plan, edition: Edition) -> Vec<Finding> {
     let mut out = Findings::new();
     // The project area looks alike in both editions: only the network tells them apart, as in `check`.
@@ -330,22 +365,33 @@ pub fn compare(previous: &Plan, plan: &Plan, edition: Edition) -> Vec<Finding> {
             layer.features.iter().map(|f| id_key(f.at(column))).collect()
         };
         let (old, new) = (ids(before), ids(after));
-        let now: HashSet<&String> = new.iter().flatten().collect();
-        let then: HashSet<&String> = old.iter().flatten().collect();
-        // The objects new under their id, by the place where they start.
+        let mut now: HashMap<&String, usize> = HashMap::new();
+        for (j, id) in new.iter().enumerate() {
+            if let Some(id) = id {
+                now.entry(id).or_insert(j);
+            }
+        }
+        // The old objects without a settled partner, each with whether its id is gone.
+        let mut settled = vec![false; new.len()];
+        let mut open: Vec<(usize, bool)> = Vec::new();
+        for (i, id) in old.iter().enumerate() {
+            match id.as_ref().map(|id| now.get(id)) {
+                None => {}
+                Some(None) => open.push((i, true)),
+                Some(Some(&j)) if same_place(&before.features[i], &after.features[j]) => settled[j] = true,
+                Some(Some(_)) => open.push((i, false)),
+            }
+        }
+        // The new objects that are not settled, by the place where they start.
         let mut fresh: Grid<usize> = Grid::new();
         for (j, id) in new.iter().enumerate() {
-            if let (Some(id), Some(start)) = (id, start(&after.features[j]))
-                && !then.contains(id)
-            {
+            if let (Some(_), Some(start), false) = (id, start(&after.features[j]), settled[j]) {
                 fresh.insert(start, j);
             }
         }
-        let gone: Vec<usize> =
-            (0..old.len()).filter(|&i| old[i].as_ref().is_some_and(|id| !now.contains(id))).collect();
-        let matches: Vec<Vec<usize>> = gone
+        let matches: Vec<Vec<usize>> = open
             .iter()
-            .map(|&i| {
+            .map(|&(i, _)| {
                 let f = &before.features[i];
                 start(f).map_or_else(Vec::new, |c| {
                     fresh
@@ -357,22 +403,25 @@ pub fn compare(previous: &Plan, plan: &Plan, edition: Edition) -> Vec<Finding> {
             })
             .collect();
         let mut claimed: HashMap<usize, usize> = HashMap::new();
-        for m in &matches {
-            for &j in m {
-                *claimed.entry(j).or_default() += 1;
-            }
+        for &j in matches.iter().flatten() {
+            *claimed.entry(j).or_default() += 1;
         }
         let (at_before, at_after) = (At::new(before, kind, edition), At::new(after, kind, edition));
-        for (&i, m) in gone.iter().zip(&matches) {
+        let (mut changed, mut changes) = (Vec::new(), Vec::new());
+        for (&(i, gone), m) in open.iter().zip(&matches) {
             match m.as_slice() {
                 [j] if claimed[j] == 1 => {
-                    let message = Message::new(Key::IdChanged)
-                        .text_value("old", old[i].clone().unwrap_or_default())
-                        .text_value("new", new[*j].clone().unwrap_or_default());
-                    out.push_group(at_after.finding(Some(id_field), Some(*j), message));
+                    let id = |id: &Option<String>| id.clone().unwrap_or_default();
+                    changes.push(format!("{} → {}", id(&old[i]), id(&new[*j])));
+                    changed.push(at_after.feature_ref(*j, None));
                 }
-                _ => out.push(at_before.finding(Some(id_field), Some(i), Message::new(Key::IdGone))),
+                _ if gone => out.push(at_before.finding(Some(id_field), Some(i), Message::new(Key::IdGone))),
+                _ => {}
             }
+        }
+        if !changed.is_empty() {
+            let message = Message::new(Key::IdChanged).with("changes", Arg::Names(changes));
+            out.push(at_after.with(Some(id_field), changed, message));
         }
     }
     out.list

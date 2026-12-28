@@ -2,7 +2,14 @@
 
 #![allow(dead_code)]
 
-/// A ZIP archive of stored entries. The reader does not check CRCs, so they stay zero.
+/// CRC-32, a bit at a time: written apart from the library's, so one checks the other.
+pub fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0u32, |crc, &b| {
+        (0..8).fold(crc ^ u32::from(b), |c, _| if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 })
+    })
+}
+
+/// A ZIP archive of stored entries.
 pub fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     zip_with(
         entries
@@ -13,15 +20,18 @@ pub fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     )
 }
 
-/// A ZIP archive with the method and the unpacked size given for each entry.
+/// A ZIP archive with the method and the unpacked size given for each entry. The checksum is that of the content.
 pub fn zip_with(entries: &[(&str, &[u8], u16, u32)]) -> Vec<u8> {
     let (mut out, mut directory) = (Vec::new(), Vec::new());
     for &(name, data, method, size) in entries {
         let local = out.len() as u32;
+        let unpacked = (method == 8).then(|| miniz_oxide::inflate::decompress_to_vec(data).ok()).flatten();
+        let crc = crc32(unpacked.as_deref().unwrap_or(data)).to_le_bytes();
         out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
         out.extend_from_slice(&[20, 0, 0, 0]);
         out.extend_from_slice(&method.to_le_bytes());
-        out.extend_from_slice(&[0; 8]);
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&crc);
         out.extend_from_slice(&(data.len() as u32).to_le_bytes());
         out.extend_from_slice(&size.to_le_bytes());
         out.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -32,7 +42,8 @@ pub fn zip_with(entries: &[(&str, &[u8], u16, u32)]) -> Vec<u8> {
         directory.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
         directory.extend_from_slice(&[20, 0, 20, 0, 0, 0]);
         directory.extend_from_slice(&method.to_le_bytes());
-        directory.extend_from_slice(&[0; 8]);
+        directory.extend_from_slice(&[0; 4]);
+        directory.extend_from_slice(&crc);
         directory.extend_from_slice(&(data.len() as u32).to_le_bytes());
         directory.extend_from_slice(&size.to_le_bytes());
         directory.extend_from_slice(&(name.len() as u16).to_le_bytes());
@@ -210,4 +221,21 @@ pub fn patch(bytes: &mut [u8], from: &[u8], to: &[u8]) {
         bytes.windows(from.len()).enumerate().filter(|(_, w)| *w == from).map(|(i, _)| i).collect();
     assert_eq!(found.len(), 1, "{from:?} found {} times", found.len());
     bytes[found[0]..found[0] + to.len()].copy_from_slice(to);
+}
+
+/// The entries of an archive written by the test-plan script.
+pub fn entries(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let u16_at = |i: usize| usize::from(u16::from_le_bytes([archive[i], archive[i + 1]]));
+    let u32_at = |i: usize| u32::from_le_bytes(archive[i..i + 4].try_into().unwrap()) as usize;
+    let mut at = u32_at(archive.len() - 6);
+    let mut out = Vec::new();
+    while u32_at(at) == 0x0201_4b50 {
+        let (compressed, name, extra, comment, local) =
+            (u32_at(at + 20), u16_at(at + 28), u16_at(at + 30), u16_at(at + 32), u32_at(at + 42));
+        let start = local + 30 + u16_at(local + 26) + u16_at(local + 28);
+        let data = miniz_oxide::inflate::decompress_to_vec(&archive[start..start + compressed]).unwrap();
+        out.push((String::from_utf8(archive[at + 46..at + 46 + name].to_vec()).unwrap(), data));
+        at += 46 + name + extra + comment;
+    }
+    out
 }

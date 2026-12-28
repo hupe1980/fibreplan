@@ -1,6 +1,15 @@
 # fibreplan
 
-> fibreplan checks the network plans of German federally funded broadband projects (Gigabitförderung) against the GIS-Nebenbestimmungen, edition 5.1 (03.04.2023: Shapefile or GeoJSON, ETRS89 EPSG:4258, 200 MByte, phases 1–4, eight layers) and edition 6.0 (30.11.2026: GeoJSON only, WGS84 EPSG:4326, 250 MByte, plans in phases 2 and 4, nine layers and five geometryless auxiliary tables; in phase 3 the delivery of the digital construction supervision, dBÜ: LAS/LAZ point clouds, trajectory CSV, OBJ mesh with MTL and textures, JPEG photos with EXIF, vector data, read from their headers). The address list of 5.1 phase 1 may be a CSV. It checks the layers required per phase, the required fields (Pflichtfelder), types and allowed values, conditional fields, ids and every reference between layers and auxiliary tables, reference cycles, geometry and coordinate system, lengths and reserves, and what reviewers ask about (loose line ends, connections not along a duct, several HÜP/ApL at one site, addresses without an HÜP/ApL). Compared with the previous submission, an id that changed for the same object is named with both ids. The report counts addresses, end users and HÜP/ApL. Findings are German (authoritative) or English (names such as layer titles and field names stay German), errors (Fehler, a rule of the text) before warnings (Hinweis, reviewer practice); each finding has a stable key (such as LengthTooShort or SeveralConnectionPoints) and typed values in JSON; each finding names the objects and the place it is about (longitude, latitude), and the findings can be saved as GeoJSON points to open in QGIS over the plan; a report never says a plan is accepted. A Rust library (no I/O, no C, builds for wasm32), a command line with text, JSON or GeoJSON output, --lang de|en and exit status 0/1/2, and a browser page that checks a plan with WebAssembly without uploading it. Licence: MIT OR Apache-2.0.
+> fibreplan checks the network plans of German federally funded broadband projects (Gigabitförderung) against the GIS-Nebenbestimmungen (GIS-NB), editions 5.1 and 6.0, before they are submitted. Free and open source (MIT OR Apache-2.0): a browser page that uploads nothing, a command line, a Python package and a Rust library.
+
+- Edition 5.1 (03.04.2023): Shapefile or GeoJSON, ETRS89 (EPSG:4258), 200 MByte, phases 1 to 4, eight layers. The address list of phase 1 may be a CSV.
+- Edition 6.0 (30.11.2026): GeoJSON only, WGS84 (EPSG:4326), 250 MByte, plans in phases 2 and 4, nine layers and five auxiliary tables without geometry. In phase 3 the delivery of the digital construction supervision (dBÜ) is checked: LAS/LAZ point clouds, trajectory, OBJ mesh, photos, vector data.
+- Checked: layers and fields required per phase, types, allowed values, conditional fields, ids and references, cycles, geometry, coordinate system, lengths, reserves, fibre counts, ids against the previous submission, and what reviewers ask about, such as loose line ends or several HÜP/ApL at one site.
+- A finding is a Fehler (error: breaks the text) or a Hinweis (warning: reviewer practice). It names layer, field, objects and place, with a stable key and typed values, in German (authoritative) or English.
+- Output: text, JSON, or GeoJSON points for QGIS. Exit status 0 without errors, 1 with errors, 2 for an unreadable file.
+- Command line: `cargo install fibreplan` or `pip install fibreplan`, then `fibreplan --edition 6.0 --phase 4 netzplan.zip`.
+- Python: `fibreplan.check("netzplan.zip", edition="6.0", phase=4)`.
+- A report never says that a plan is accepted; the Projektträger decides. fibreplan is no official tool.
 
 ## Docs
 
@@ -11,6 +20,7 @@
 - [Digital construction supervision](https://hupe1980.github.io/fibreplan/docs/delivery/): the dBÜ delivery of 6.0 phase 3, what its files must state and how to check it
 - [Message keys](https://hupe1980.github.io/fibreplan/docs/keys/): every finding key with its values, German and English text, and a plan that provokes it
 - [Command line](https://hupe1980.github.io/fibreplan/docs/command-line/): options, exit status, JSON and GeoJSON output, use in CI
+- [Python](https://hupe1980.github.io/fibreplan/docs/python/): install, check, the report's attributes, errors
 - [Security and privacy](https://hupe1980.github.io/fibreplan/docs/security/): hostile files, the page that sends nothing, section 2.6 of edition 6.0
 - [Checker](https://hupe1980.github.io/fibreplan/en/checker/): check a plan in the browser, findings in English
 - [Netzplan prüfen](https://hupe1980.github.io/fibreplan/checker/): the same checker in German
@@ -20,4 +30,5 @@
 
 - [API reference](https://docs.rs/fibreplan)
 - [Source code](https://github.com/hupe1980/fibreplan)
+- [PyPI](https://pypi.org/project/fibreplan/)
 - [crates.io](https://crates.io/crates/fibreplan)

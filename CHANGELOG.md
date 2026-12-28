@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.0 (2026-12-28)
+
+**Added**
+
+- Python package: `pip install fibreplan`, `fibreplan.check(...)` with typed findings, and the `fibreplan` command.
+- Shapefiles as separate files or a folder, as a GIS exports them; `NotPacked` (Hinweis) says that 5.1 asks for a ZIP.
+- A map of the plan and its findings on the checker page, drawn in the browser without a background map.
+- Hinweise `NotFed` (an HÜP/ApL that nothing feeds, phase 4), `FibreCount` (`anzahl_f_a` does not fit `verb_art`) and
+  `NegativeValue`.
+- `Unreadable.zipChecksum`: a ZIP entry that does not match its checksum.
+- `CITATION.cff`.
+
+**Fixed**
+
+- `LooseEnd` for a line that ends on another between two vertices, and for the parts of one line that meet.
+- `IdChanged` missed objects whose ids were swapped.
+- True and false passed in number and text fields; they are a `WrongType`.
+- `WrongCrs` for a GeoJSON `crs` written as a URL, `FieldEmpty` for the `uuid` of an address, which may be missing, and
+  `LayerMissing` beside `Unreadable` for the same layer.
+- A conditional field missing in a CSV was not named.
+
+**Changed**
+
+- The text report and the page show ten findings of a kind and count the rest; the JSON has all.
+- **Breaking:** `Value::Bool` is new. `Layer` has a private field: build it with `Layer::new`. `FeatureRef::index` is the
+  record number in the file, deleted DBF records included. `IdChanged` is one finding per layer with the value `changes`
+  instead of `old` and `new`; `DuplicateId` has no value `id`. `Unreadable.shapefilePart` is gone;
+  `Unreadable.shapefilePartTwice` is new.
+
 ## 0.6.0 (2026-12-20)
 
 A hard cut: 6.0 phase 3 checks the delivery of the digital construction supervision, ids are followed across phases,

@@ -1,0 +1,67 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "fibreplan"
+# From python/Cargo.toml: the version and the readme. A static readme would resolve to the crate's README.md when a
+# wheel is built from the sdist.
+dynamic = ["version", "readme"]
+description = "Check broadband network plans of the German Gigabitförderung against the GIS-Nebenbestimmungen 5.1 and 6.0"
+requires-python = ">=3.11"
+license = "MIT OR Apache-2.0"
+# Copies of the repository's files (`just python` checks they are identical).
+license-files = ["licenses/*"]
+authors = [{ name = "hupe1980" }]
+keywords = ["broadband", "fibre", "gis", "shapefile", "geojson", "gigabitfoerderung", "germany"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Telecommunications Industry",
+    "Natural Language :: English",
+    "Natural Language :: German",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.scripts]
+fibreplan = "fibreplan.__main__:main"
+
+[project.urls]
+Homepage = "https://hupe1980.github.io/fibreplan"
+Documentation = "https://hupe1980.github.io/fibreplan/docs/python/"
+Repository = "https://github.com/hupe1980/fibreplan"
+Issues = "https://github.com/hupe1980/fibreplan/issues"
+Changelog = "https://github.com/hupe1980/fibreplan/blob/main/CHANGELOG.md"
+
+[tool.maturin]
+module-name = "fibreplan._native"
+features = ["pyo3/extension-module"]
+# Unwinds, unlike `release`: a panic must not end the interpreter.
+profile = "wheel"
+locked = true
+# A locally built extension or bytecode must never reach a wheel or the sdist.
+exclude = ["**/__pycache__/**", "**/*.pyc", "**/*.so", "**/*.pyd"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "RUF"]
+
+[tool.mypy]
+strict = true
+
+# `just python`: build, test, type-check.
+[dependency-groups]
+dev = ["maturin>=1.16,<2", "mypy>=1.18", "pytest>=8.4", "ruff>=0.13"]

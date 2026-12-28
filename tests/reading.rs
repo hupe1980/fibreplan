@@ -94,15 +94,6 @@ fn an_entry_name_cannot_drive_the_terminal() {
 }
 
 #[test]
-fn loose_shapefile_parts_are_refused() {
-    let error = Plan::new().add("C:\\Netz\\3.2.2.1 Trassenbau.DBF", b"").unwrap_err().to_string();
-    assert_eq!(
-        error,
-        "3.2.2.1 Trassenbau.DBF: Teil eines Shapefiles; alle Teildateien gehören zusammen in ein ZIP-Archiv (5.1 1.2)"
-    );
-}
-
-#[test]
 fn extensions_in_upper_case() {
     let (points, table) = (shp(&[(9.5, 51.0)]), dbf(&[("text", 5)], &[&[b"a"]], 1));
     let archive =
@@ -233,12 +224,19 @@ fn the_address_list_as_a_spreadsheet_writes_it() {
 }
 
 #[test]
-fn a_plan_as_qgis_writes_it() {
-    // A .cpg per layer, numbers as Real 24.15, points with Z: only the .cpg breaks 5.1 1.2.
-    let plan = Plan::from_zip(include_bytes!("data/qgis.zip")).unwrap();
-    let report = check(&plan, Edition::V5_1, Phase::FinalReport);
-    let keys: Vec<Key> = report.findings.iter().map(|f| f.message.key()).collect();
-    assert_eq!(keys, [Key::ExtraFile], "{report}");
-    let ducts = plan.layer(Edition::V5_1, LayerKind::Ducts).unwrap();
-    assert!(matches!(ducts.features[0].get("lae_lr"), Value::Float(_)));
+fn plans_as_qgis_and_openjump_write_them() {
+    // The widths, kinds and extra files of real exports by QGIS 4.4.0 and OpenJUMP 2.4.1: only the files beside the
+    // four parts break 5.1 1.2.
+    for (archive, network) in
+        [(&include_bytes!("data/qgis.zip")[..], "Geh_001"), (include_bytes!("data/openjump.zip"), "Gehäuse")]
+    {
+        let plan = Plan::from_zip(archive).unwrap();
+        let report = check(&plan, Edition::V5_1, Phase::FinalReport);
+        let keys: Vec<Key> = report.findings.iter().map(|f| f.message.key()).collect();
+        assert_eq!(keys, [Key::ExtraFile], "{report}");
+        let ducts = plan.layer(Edition::V5_1, LayerKind::Ducts).unwrap();
+        assert!(matches!(ducts.features[0].get("lae_lr"), Value::Float(_)));
+        let sites = plan.layer(Edition::V5_1, LayerKind::Facilities).unwrap();
+        assert!(sites.features.iter().any(|f| f.get("bezeichner") == &Value::text(network)), "{network}");
+    }
 }

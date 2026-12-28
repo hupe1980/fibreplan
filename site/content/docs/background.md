@@ -4,7 +4,7 @@ description = "The GIS-Nebenbestimmungen in brief: who submits a network plan, w
 weight = 5
 
 [extra]
-search_title = "GIS-Nebenbestimmungen explained: phases, network plan and glossary"
+search_title = "GIS-Nebenbestimmungen explained, with glossary"
 
 [[extra.terms]]
 term = "Gigabitförderung"

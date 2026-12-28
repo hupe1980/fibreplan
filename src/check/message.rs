@@ -288,6 +288,12 @@ messages! {
     ExtraFileMacosUnchecked = "ExtraFile.macosUnchecked", ExtraFile,
         "weitere Dateien im Archiv, nicht geprüft: Metadaten von macOS (__MACOSX, ._*, .DS_Store), die beim Packen auf dem Mac entstehen",
         "other files in the archive, not checked: macOS metadata (__MACOSX, ._*, .DS_Store), made when packing on a Mac";
+    ExtraFileLoose = "ExtraFile.loose", ExtraFile,
+        "Dateien des GIS neben den Layern, nicht geprüft und nicht mit einzureichen: {files}",
+        "files of the GIS beside the layers, not checked and not to be submitted: {files}";
+    NotPacked = "NotPacked", NotPacked,
+        "Shapefiles als einzelne Teildateien: einzureichen in einem ZIP-Archiv, das nur SHP, SHX, DBF und PRJ enthält (1.2)",
+        "Shapefiles as separate files: to be submitted in one ZIP archive that holds only SHP, SHX, DBF and PRJ (1.2)";
     PartMissing = "PartMissing", PartMissing,
         "es fehlt {parts}",
         "{parts} missing";
@@ -366,12 +372,18 @@ messages! {
     WrongTypeText = "WrongType.text", WrongType,
         "Text erwartet, Zahl gefunden (führende Nullen gehen verloren)",
         "text expected, number found (leading zeros are lost)";
+    WrongTypeTextBool = "WrongType.textBool", WrongType,
+        "Text erwartet, Wahrheitswert gefunden",
+        "text expected, true or false found";
+    NegativeValue = "NegativeValue", NegativeValue,
+        "{value}: eine Anzahl oder Länge unter null",
+        "{value}: a count or length below zero";
     ValueNotAllowed = "ValueNotAllowed", ValueNotAllowed,
         "Wert {value} nicht zulässig",
         "value {value} not allowed";
     DuplicateId = "DuplicateId", DuplicateId,
-        "{field} {id} mehrfach vergeben",
-        "{field} {id} given more than once";
+        "{field} mehrfach vergeben",
+        "{field} given more than once";
     NoGeometry = "NoGeometry", NoGeometry,
         "Objekt ohne Geometrie",
         "object without geometry";
@@ -414,6 +426,12 @@ messages! {
     ReferenceCycleNesting = "ReferenceCycle.nesting", ReferenceCycle,
         "{field} führt im Kreis: welches Leerrohr in welches eingezogen ist, muss eindeutig sein (2.5.4)",
         "{field} runs in a circle: which duct is pulled into which must be unambiguous (2.5.4)";
+    NotFed = "NotFed", NotFed,
+        "HÜP/ApL (art 16), den keine Zeile der Hilfstabelle Bauten_Netztechnik als mitversorgt nennt (bn_id_an): jede Mitversorgung ist zu erfassen (2.5.3)",
+        "HÜP/ApL (art 16) that no row of Hilfstabelle Bauten_Netztechnik names as fed (bn_id_an): every Mitversorgung is to be recorded (2.5.3)";
+    NotFedIdTech = "NotFed.idTech", NotFed,
+        "HÜP/ApL (art 16) mit id_tech -1: zu erwarten ist die id des Netzverteilers, der ihn versorgt",
+        "HÜP/ApL (art 16) with id_tech -1: expected is the id of the Netzverteiler that feeds it";
     NotAssignedConnection = "NotAssigned.connection", NotAssigned,
         "weder einem Leerrohr (Verbindung_Leerrohr) noch einem Trassenabschnitt (Trasse_Verbindung) zugeordnet",
         "assigned neither to a duct (Verbindung_Leerrohr) nor to a trench section (Trasse_Verbindung)";
@@ -432,6 +450,9 @@ messages! {
     LengthTooShortTimes = "LengthTooShort.times", LengthTooShort,
         "{given} m, die Linie mit {drawn} m mal anzahl {times} ergibt {expected} m",
         "{given} m, the line of {drawn} m times anzahl {times} gives {expected} m";
+    FibreCount = "FibreCount", FibreCount,
+        "{all} Fasern passen nicht zu verb_art {art}: {fibres} Fasern je Kabel",
+        "{all} fibres do not fit verb_art {art}: {fibres} fibres per cable";
     ReserveTooLargeFibres = "ReserveTooLarge.fibres", ReserveTooLarge,
         "Reserve {reserve} größer als anzahl_f_a {all}",
         "reserve {reserve} larger than anzahl_f_a {all}";
@@ -465,6 +486,9 @@ messages! {
     CheckSkippedWork = "CheckSkipped.work", CheckSkipped,
         "Lage zu Trassen und Leerrohren nicht zu Ende geprüft: Netz zu groß für diese Prüfung",
         "position relative to trenches and ducts not fully checked: network too large for this check";
+    CheckSkippedEnds = "CheckSkipped.ends", CheckSkipped,
+        "Linienenden nicht zu Ende geprüft: Netz zu groß für diese Prüfung",
+        "line ends not fully checked: network too large for this check";
     CheckSkippedCrs = "CheckSkipped.crs", CheckSkipped,
         "Koordinatenreferenzsystem nicht geprüft: es steht hinter dem gelesenen Anfang der Datei",
         "coordinate reference system not checked: it comes after the part of the file read";
@@ -475,8 +499,8 @@ messages! {
         "in der vorigen Einreichung vorhanden, jetzt nicht mehr",
         "in the previous submission, gone now";
     IdChanged = "IdChanged", IdChanged,
-        "in der vorigen Einreichung {old}, jetzt {new} am selben Ort: die ID ist für dasselbe Objekt beizubehalten",
-        "{old} in the previous submission, now {new} at the same place: the id is kept for the same object";
+        "andere ID als in der vorigen Einreichung am selben Ort: {changes}; die ID ist für dasselbe Objekt beizubehalten",
+        "another id than in the previous submission at the same place: {changes}; the id is kept for the same object";
     NoConnectionPoint = "NoConnectionPoint", NoConnectionPoint,
         "keine HÜP/ApL (art 16) in Bauten und Netztechnik mit dieser uuid",
         "no HÜP/ApL (art 16) in Bauten und Netztechnik with this uuid";
@@ -559,9 +583,9 @@ messages! {
         "measured positional accuracy {value} m, at most 0.10 m is required (2.4.2)";
 
     // What the readers say: in an `Unreadable` finding, or as the error of a file that cannot be added.
-    ShapefilePart = "Unreadable.shapefilePart", Unreadable,
-        "Teil eines Shapefiles; alle Teildateien gehören zusammen in ein ZIP-Archiv (5.1 1.2)",
-        "part of a Shapefile; all its parts belong together in one ZIP archive (5.1 1.2)";
+    ShapefilePartTwice = "Unreadable.shapefilePartTwice", Unreadable,
+        "Teil eines Shapefiles doppelt angegeben",
+        "part of a Shapefile given twice";
     ShpDbfCount = "Unreadable.shpDbfCount", Unreadable,
         "SHP mit {shapes} Objekten, DBF mit {records} Datensätzen",
         "SHP with {shapes} objects, DBF with {records} records";
@@ -610,6 +634,9 @@ messages! {
     ZipLength = "Unreadable.zipLength", Unreadable,
         "Länge stimmt nicht",
         "length does not match";
+    ZipChecksum = "Unreadable.zipChecksum", Unreadable,
+        "beschädigt: Prüfsumme (CRC-32) stimmt nicht",
+        "damaged: the checksum (CRC-32) does not match";
     GeoJsonLines = "Unreadable.geojsonLines", Unreadable,
         "GeoJSON zeilenweise (ein Objekt je Zeile): dabei gehen die Geometrietypen verloren, verlangt ist eine FeatureCollection",
         "GeoJSON line by line (one object per line): the geometry types get lost, a FeatureCollection is required";
@@ -745,6 +772,6 @@ mod tests {
         let names =
             Message::new(Key::ExtraFile).with("files", Arg::Names((0..23).map(|i| i.to_string()).collect()));
         assert!(names.text(Lang::En).ends_with("19 and 3 more"));
-        assert_eq!(Message::new(Key::DuplicateId).text(Lang::En), "{field} {id} given more than once");
+        assert_eq!(Message::new(Key::DuplicateId).text(Lang::En), "{field} given more than once");
     }
 }

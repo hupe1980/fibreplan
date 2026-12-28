@@ -52,7 +52,7 @@
         </label>
       </div>
       <label class="drop" id="drop">
-        <input type="file" name="files" multiple accept=".zip,.geojson,.json,.csv,.las,.laz,.obj,.mtl,.jpg,.jpeg,.png">
+        <input type="file" name="files" multiple accept=".zip,.geojson,.json,.shp,.shx,.dbf,.prj,.cpg,.csv,.las,.laz,.obj,.mtl,.jpg,.jpeg,.png">
         <strong>{{ ui.drop }}</strong>
         <span>{{ ui.drop_hint }}</span>
         <span class="files" id="files"></span>
@@ -60,7 +60,7 @@
       <details class="before">
         <summary>{{ ui.before }}</summary>
         <label>{{ ui.before_hint }}
-          <input type="file" name="before" multiple accept=".zip,.geojson,.json">
+          <input type="file" name="before" multiple accept=".zip,.geojson,.json,.shp,.shx,.dbf,.prj,.cpg">
         </label>
         <span class="files" id="before-files"></span>
       </details>
@@ -69,6 +69,19 @@
     </form>
     <section id="result" aria-live="polite" hidden>
       <h2 id="summary"></h2>
+      <figure id="map" class="map" hidden>
+        <canvas tabindex="0" role="img" aria-label="{{ ui.map }}"></canvas>
+        <div class="zoom">
+          <button type="button" data-zoom="1.6" aria-label="{{ ui.zoom_in }}">+</button>
+          <button type="button" data-zoom="0.625" aria-label="{{ ui.zoom_out }}">−</button>
+          <button type="button" data-zoom="0" aria-label="{{ ui.zoom_all }}">⤢</button>
+        </div>
+        <figcaption>
+          <span class="key trench">{{ ui.trench }}</span> <span class="key duct">{{ ui.duct }}</span>
+          <span class="key connection">{{ ui.connection }}</span> <span class="key site">{{ ui.site }}</span>
+          <span class="key found">{{ ui.found }}</span> <span class="hint">{{ ui.map_hint }}</span>
+        </figcaption>
+      </figure>
       <ol id="findings" class="findings"></ol>
       <p class="actions"><a class="btn" id="download" download="{{ ui.report_file }}">{{ ui.report }}</a>
         <a class="btn" id="download-geojson" download="{{ ui.findings_file }}" hidden>{{ ui.findings }}</a></p>

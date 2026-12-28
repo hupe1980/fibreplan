@@ -1,9 +1,10 @@
 [package]
 name = "fibreplan"
-version = "0.6.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.88"
 description = "Check broadband network plans of the German Gigabitförderung against the GIS-Nebenbestimmungen 5.1 and 6.0"
+homepage = "https://hupe1980.github.io/fibreplan"
 documentation = "https://docs.rs/fibreplan"
 repository = "https://github.com/hupe1980/fibreplan"
 readme = "README.md"
@@ -27,8 +28,12 @@ name = "fibreplan"
 path = "src/bin/fibreplan.rs"
 
 [workspace]
-members = [".", "web"]
+members = [".", "web", "python"]
 exclude = ["fuzz"]
+
+# The crate, the checker page and the Python package carry one version.
+[workspace.package]
+version = "0.7.0"
 
 [profile.release]
 # Small WebAssembly for the checker page; the command line does not mind.
@@ -37,6 +42,16 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+# The Python wheels: a panic must reach Python as an exception, and size matters less than speed.
+[profile.wheel]
+inherits = "release"
+opt-level = 3
+panic = "unwind"
+
 [lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ["cfg(fuzzing)"]

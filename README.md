@@ -1,6 +1,7 @@
 # fibreplan
 
 [![crates.io](https://img.shields.io/crates/v/fibreplan.svg)](https://crates.io/crates/fibreplan)
+[![PyPI](https://img.shields.io/pypi/v/fibreplan.svg)](https://pypi.org/project/fibreplan/)
 [![docs.rs](https://img.shields.io/docsrs/fibreplan)](https://docs.rs/fibreplan)
 [![CI](https://github.com/hupe1980/fibreplan/actions/workflows/ci.yml/badge.svg)](https://github.com/hupe1980/fibreplan/actions/workflows/ci.yml)
 
@@ -28,12 +29,26 @@ Fehler in 4.12 Hilfstabelle Verbindung_Leerrohr, lr_id: lr_id LR-9: kein Leerroh
 Hinweis in 4.11 Verbindungen, lae_kabel: 100 m, kürzer als die Linie mit 140.4 m – Objekt 1 (id V-1)
 ```
 
-The edition is required: the funding decision names it. `--lang en` writes the report in English, `--format json` as
-JSON with a stable key and typed values per finding, `--format geojson` the findings as points to open in QGIS over the
-plan; `--before` compares with the previous submission and names an id that changed for the same object with both ids.
-A folder stands for its files: `fibreplan -e 6.0 -p 3 scan/` checks the delivery of the digital construction
-supervision. The exit status is 0 without errors, 1 with errors, 2 for a usage error or an unreadable file, so a plan
-can be checked in CI.
+The funding decision names the edition. A plan is a ZIP, GeoJSON files or the folder your GIS exported. `--lang en` writes
+the report in English, `--format json` or `geojson` for programs and QGIS, and `--before` compares the ids with the previous
+submission. The exit status is 0 without errors, 1 with errors, 2 for a file that cannot be read:
+[all options](https://hupe1980.github.io/fibreplan/docs/command-line/).
+
+## Python
+
+```sh
+pip install fibreplan
+```
+
+```py
+import fibreplan
+
+report = fibreplan.check("netzplan.zip", edition="6.0", phase=4, lang="en")
+for finding in report.errors:
+    print(finding.key, finding.layer, finding.message)
+```
+
+It brings the `fibreplan` command too: [Python](https://hupe1980.github.io/fibreplan/docs/python/).
 
 ## Library
 
@@ -61,45 +76,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | | 5.1 | 6.0 |
 |---|---|---|
-| Files | Shapefile (all four parts) or GeoJSON, no further files (`.cpg` and macOS copies are named), 200 MByte; the address list of phase 1 also as CSV | GeoJSON only, 250 MByte |
+| Files | Shapefile or GeoJSON, 200 MByte; the address list of phase 1 also as CSV | GeoJSON, 250 MByte |
 | Coordinates | ETRS89 (EPSG:4258) | WGS84 (EPSG:4326) |
-| Phases | 1 to 4 | 2 and 4; 1 is named as having no plan; in 3 the [dBÜ delivery](https://hupe1980.github.io/fibreplan/docs/delivery/): LAS/LAZ header, trajectory at 5 Hz, scan length 2–100 m, mesh with materials and textures, photos with EXIF time and position, vector data and their accuracy |
-| Layers | the eight layers the phase requires | nine layers and five auxiliary tables |
-| Fields | required per phase, types, allowed values, the explanation of *Sonstige*, conditional fields | the same |
-| References | `id_tech`, `id_netze`; feeding never in a circle | every auxiliary table, `b_n_id`, `lr_id`, `endv_id`, `abschn_id`; no cycles in 4.3 and 4.10 |
-| Geometry | points, lines, no line of one point, inside Germany | the same |
-| Lengths and reserves | `lae_kabel`, `lae_lr` × `anzahl`, `lr_reserv`, `f_a_reserv` | `lae_kabel`, `lae_mit`, reserves |
-| What reviewers ask | the five anomalies of the authority's checklist: loose ends, several HÜP/ApL at one site, lines off their route, new cables without a duct, trenches where a duct already lies; and a housing per distributor | loose ends, several HÜP/ApL at one site, cables and ducts in no duct or trench, a cable in a trench and a duct, addresses outside the project area or without an HÜP/ApL |
-| Across phases | ids kept for the same object: a changed id named with both ids, a gone one with its old id | the same |
-| Counts | addresses of the project area, end users, HÜP/ApL, beside the financial plan | the same |
+| Phases | 1 to 4 | 2 and 4; in 3 the [dBÜ delivery](https://hupe1980.github.io/fibreplan/docs/delivery/) |
+| Layers | eight | nine, and five auxiliary tables |
 
-A **Fehler** (error) breaks a rule of the GIS-Nebenbestimmungen; a **Hinweis** (warning) is what reviewers commonly ask
-about. Every rule and its basis: [Rules](https://hupe1980.github.io/fibreplan/docs/rules/); every message key, provoked by a
-test: [Message keys](https://hupe1980.github.io/fibreplan/docs/keys/). German
-is the wording of the text; English keeps its names (layers, fields, codes, phases). The report never says a plan is accepted;
+For both: the layers and fields each phase requires, types, allowed values and conditional fields; every reference between
+layers and tables; geometry, lengths, reserves and fibre counts; ids kept across phases; and what reviewers ask about,
+such as loose line ends, cables without a duct or several HÜP/ApL at one site.
+
+A **Fehler** (error) breaks a rule of the text, a **Hinweis** (warning) is what reviewers ask about:
+[every rule with its basis](https://hupe1980.github.io/fibreplan/docs/rules/). A report never says that a plan is accepted;
 the Projektträger decides.
+
+It does not convert coordinates, repair geometry, follow a connection from the PoP to each end user, or look up addresses.
 
 ## What you can rely on
 
-- **Nothing leaves your computer.** The browser checker runs as WebAssembly that imports nothing; the page may connect
-  to no other server. The library does no I/O.
-- **No C.** ZIP, Shapefile, dBASE, GeoJSON, CSV, LAS/LAZ headers, EXIF and OBJ/MTL are read in Rust; three
-  dependencies, all pure Rust.
-- **Hostile files stay harmless.** An archive unpacks to at most 1 GiB, GeoJSON is streamed, every reader is fuzzed. A
-  damaged file is a finding or an error, never a panic.
-- **Lengths on the ellipsoid.** Lines are measured on GRS 80.
-- **Fast on big files.** Of a point cloud, mesh or photo only the head is read: a 3 GB scan is checked in a fraction of
-  a second with a few MByte of memory.
-
-## What it leaves to you
-
-Converting coordinates, repairing geometry, following a connection from the PoP to each end user, whether an address
-exists in an address register, and the accuracy of a scan beyond what its files state.
+- **Nothing leaves your computer.** The browser checker is WebAssembly without imports, on a page that may connect to no
+  other server.
+- **Hostile files stay harmless.** A damaged file is a finding or an error, never a panic; memory is bounded and every
+  reader is fuzzed.
+- **Small.** Three dependencies, all pure Rust; no C, and no I/O in the library.
+- **Fast.** A plan of 250 MByte takes seconds; of a point cloud, mesh or photo only the head is read.
 
 ## Status
 
 The API can change before 1.0. The tests use invented plans; please never attach a real plan, or a report of one, to an
-issue: both show where the network runs.
+issue: both show where the network runs. To cite fibreplan, see [CITATION.cff](CITATION.cff).
 
 ## License
 

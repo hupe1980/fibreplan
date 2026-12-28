@@ -3,9 +3,9 @@
 //!
 //! A funded network is documented as a set of layers: the addresses of the project area, the buildings and network
 //! equipment, the end users, and the trenches, ducts and connections between them. This crate reads such a plan from a
-//! ZIP of Shapefiles or GeoJSON files, from GeoJSON files, or from the CSV address list of 5.1 phase 1, and checks it
-//! for the edition and phase it is submitted under. In 6.0 phase 3 the plan is the delivery of the digital construction
-//! supervision: point clouds, trajectory, mesh and photos are read from their first [`Plan::head_len`] bytes with
+//! ZIP, GeoJSON files, the parts of Shapefiles, or the CSV address list of 5.1 phase 1, and checks it for the edition
+//! and phase it is submitted under. In 6.0 phase 3 the plan is the delivery of the digital construction supervision:
+//! point clouds, trajectory, mesh and photos are read from their first [`Plan::head_len`] bytes with
 //! [`Plan::add_head`]. [`compare`] follows ids from the previous submission.
 //!
 //! ```no_run

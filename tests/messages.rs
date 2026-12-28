@@ -156,12 +156,10 @@ fn json_carries_key_values_and_message() {
 #[test]
 fn reader_errors_in_english() {
     let mut plan = Plan::new();
+    plan.add("netz/Trassenbau.shp", b"").unwrap();
     let error = plan.add("netz/Trassenbau.shp", b"").unwrap_err();
-    assert_eq!(error.message.key(), Key::ShapefilePart);
-    assert_eq!(
-        error.text(Lang::En),
-        "Trassenbau.shp: part of a Shapefile; all its parts belong together in one ZIP archive (5.1 1.2)"
-    );
+    assert_eq!(error.message.key(), Key::ShapefilePartTwice);
+    assert_eq!(error.text(Lang::En), "Trassenbau.shp: part of a Shapefile given twice");
     let error = plan.add("t.geojson", br#"{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[1]}}]}"#).unwrap_err();
     assert_eq!(error.message.key(), Key::PositionTooShort);
     assert!(

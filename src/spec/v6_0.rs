@@ -7,7 +7,8 @@ use super::{BUNDLES, Field, LayerKind, NO_YES, Need, P2, P4, P24, explains, floa
 const DUCT_KINDS: &[i64] = &[2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 99];
 
 const TENDER: &[Field] = &[
-    text("uuid", P2),
+    // "Bei Adressen ohne uuid" it is assigned on submission.
+    text("uuid", P2).with(Need::Optional),
     text("stra_name", P2),
     int("nr", P2, &[]),
     text("nr_zusatz", P2).with(Need::Optional),

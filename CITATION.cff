@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use fibreplan in research, please cite it as below."
+type: software
+title: "fibreplan: broadband network plans checked against the GIS-Nebenbestimmungen"
+abstract: >-
+  Checks network plans of the German federal broadband funding (Gigabitförderung) against the
+  GIS-Nebenbestimmungen 5.1 and 6.0: required layers and fields, values, references between layers,
+  geometry, coordinate reference system, ids across phases, and the delivery of the digital
+  construction supervision. Findings carry stable keys and positions, in German and English. A
+  Rust crate, a command line, a Python package, and a checker that runs in the browser without
+  upload.
+authors:
+  - family-names: Hübner
+    given-names: Frank
+    alias: hupe1980
+version: 0.7.0
+date-released: 2026-12-28
+license:
+  - MIT
+  - Apache-2.0
+repository-code: "https://github.com/hupe1980/fibreplan"
+url: "https://hupe1980.github.io/fibreplan/"
+keywords:
+  - broadband
+  - fibre networks
+  - GIS
+  - data quality
+  - Shapefile
+  - GeoJSON
+  - Gigabitförderung
+  - GIS-Nebenbestimmungen

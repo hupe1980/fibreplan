@@ -1,4 +1,4 @@
-/* eeg — one stylesheet, no framework, no web fonts.
+/* One stylesheet, no framework, no web fonts.
  *
  * The palette is defined once on :root and redefined once under a dark media query.
  * Nothing below that block names a colour literally, so the two themes cannot drift. */
@@ -426,9 +426,10 @@ pre.install code::before { content: "$ "; color: var(--fg-faint); }
 /* The checker: a form, a drop zone and the report as a list. */
 .checker { max-width: 56rem; padding: 2.5rem 0 0; }
 .checker form { display: grid; gap: 1.2rem; margin: 1.5rem 0 0; }
-.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
-.choices label { display: grid; gap: 0.35rem; font-weight: 650; font-size: 0.94rem; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; }
+.choices label { display: grid; min-width: 0; gap: 0.35rem; font-weight: 650; font-size: 0.94rem; }
 .choices select {
+  width: 100%; min-width: 0;
   font: inherit; font-weight: 400; padding: 0.55rem 0.6rem; color: var(--fg);
   background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius);
 }
@@ -446,8 +447,8 @@ pre.install code::before { content: "$ "; color: var(--fg-faint); }
 .before label { display: grid; gap: 0.35rem; margin: 0.6rem 0 0; font-size: 0.9rem; color: var(--fg-muted); }
 .before .files { font-family: var(--mono); font-size: 0.84rem; overflow-wrap: anywhere; }
 .counts { margin: 0.3rem 0 0; color: var(--fg-muted); }
-.checker button[type=submit] { justify-self: start; font: inherit; cursor: pointer; }
-.checker button[disabled] { opacity: 0.6; cursor: progress; }
+.checker form button { justify-self: start; font: inherit; cursor: pointer; }
+.checker form button[disabled] { opacity: 0.6; cursor: progress; }
 #result { margin: 2.5rem 0 0; }
 #result h2 { font-size: 1.15rem; }
 .findings { list-style: none; padding: 0; margin: 1rem 0; max-width: none; display: grid; gap: 0.6rem; }
@@ -463,7 +464,40 @@ pre.install code::before { content: "$ "; color: var(--fg-faint); }
 .findings code { margin-left: 0.4rem; }
 .findings p { margin: 0.3rem 0 0; max-width: none; }
 .findings p.objects { font-size: 0.84rem; color: var(--fg-muted); overflow-wrap: anywhere; }
+.findings button {
+  font: inherit; font-size: 0.84rem; padding: 0; border: 0; background: none; color: var(--accent);
+  cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+.findings li.chosen { outline: 2px solid var(--accent); outline-offset: 1px; }
 .actions { margin: 1rem 0; }
+
+/* The map: the script draws with these colours. */
+.map {
+  --trench: #a16207; --duct: #0369a1; --connection: #7e22ce; --site: var(--fg);
+  position: relative; margin: 1rem 0; max-width: none;
+}
+@media (prefers-color-scheme: dark) { .map { --trench: #eab308; --duct: #38bdf8; --connection: #c084fc; } }
+.map canvas {
+  display: block; width: 100%; height: clamp(16rem, 50vh, 30rem); cursor: grab; touch-action: none;
+  background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.map .zoom { position: absolute; top: 0.6rem; right: 0.6rem; display: grid; gap: 0.3rem; }
+.map .zoom button {
+  width: 2.2rem; height: 2.2rem; font: 600 1.1rem/1 var(--sans); cursor: pointer; color: var(--fg);
+  background: var(--bg-raised); border: 1px solid var(--line); border-radius: 6px;
+}
+.map figcaption { margin: 0.5rem 0 0; font-size: 0.84rem; color: var(--fg-muted); }
+.map .key { margin-right: 0.8rem; white-space: nowrap; }
+.map .key::before {
+  content: ""; display: inline-block; width: 1rem; height: 3px; margin-right: 0.35rem; vertical-align: middle;
+  background: currentColor;
+}
+.map .trench::before { background: var(--trench); }
+.map .duct::before { background: var(--duct); }
+.map .connection::before { background: var(--connection); }
+.map .site::before { width: 7px; height: 7px; border-radius: 50%; background: var(--site); }
+.map .found::before { width: 11px; height: 11px; border-radius: 50%; background: none; border: 2.5px solid var(--err); }
+.map .hint { display: block; }
 
 .terms { max-width: var(--measure); margin: 2rem 0; }
 .terms dt { margin-top: 1.4rem; font-weight: 650; scroll-margin-top: 1rem; }

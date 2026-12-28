@@ -69,24 +69,29 @@ jobs:
         run: python3 -I tools/check_site.py site/static/fibreplan.wasm site/static/checker.js site/public
 
   fuzz:
+    name: fuzz (${{ matrix.target }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [zip, geojson, shapefile, delivery]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo install cargo-fuzz --locked
-      - name: every reader, a minute each, seeded with the test plans
-        run: |
-          mkdir -p fuzz/corpus/zip fuzz/corpus/geojson fuzz/corpus/shapefile
-          cp tests/data/*.zip fuzz/corpus/zip/
-          cp tests/data/*.geojson fuzz/corpus/geojson/
-          unzip -oq tests/data/plan-6.0.zip -d fuzz/corpus/geojson
-          for target in zip geojson shapefile; do
-            cargo +nightly fuzz run "$target" -- -max_total_time=60
-          done
-        env:
-          RUSTFLAGS: ""
+      - name: a minute, seeded with the test plans
+        run: tools/fuzz.sh 60 ${{ matrix.target }}
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: tools/python-check.sh
 
   deny:
     runs-on: ubuntu-latest

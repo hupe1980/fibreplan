@@ -2,7 +2,7 @@
 
 fibreplan reads files from elsewhere, and network plans are confidential. These are bugs:
 
-- a panic, an endless loop, or memory out of proportion to the file, in the library or the command line;
+- a panic, an endless loop, or memory out of proportion to the file, in the library, the command line or the Python package;
 - anything that lets the checker page send a plan, or part of it, anywhere, or run text from a plan as code.
 
 Please report vulnerabilities privately through

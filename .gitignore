@@ -2,6 +2,7 @@
 /fuzz/target/
 /fuzz/corpus/
 /fuzz/artifacts/
+/fuzz/*.log
 /fuzz/Cargo.lock
 
 # Built by `just site`.
@@ -25,3 +26,8 @@
 
 # Python byte code of the tools.
 __pycache__/
+
+# Built by `just python`.
+/python/fibreplan/*.so
+/python/fibreplan/*.pyd
+/python/dist/

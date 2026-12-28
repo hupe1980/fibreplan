@@ -4,7 +4,7 @@ description = "Every rule fibreplan applies, whether it is a Fehler or a Hinweis
 weight = 30
 
 [extra]
-search_title = "GIS-NB network plan rules: errors, warnings and their basis"
+search_title = "GIS-NB network plan rules and their basis"
 +++
 
 A **Fehler** (error) breaks what the GIS-Nebenbestimmungen say: the text, or a table that marks a field for a phase.
@@ -19,9 +19,10 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 | `NoPlanInPhase` | – | Hinweis | 6.0 2.3.1 and 2.3.3: phase 1 is entered on the online platform; in phase 3 the [dBÜ delivery](#digital-construction-supervision) is checked instead of a plan |
 | `TooLarge` | Fehler | Fehler | 200 MByte (5.1 1.2), 250 MByte (6.0 2.2), unless agreed with the Projektträger; a photo of the dBÜ at most 10 MByte (6.0 2.4.2) |
 | `WrongFormat` | Fehler | Fehler | 6.0 2.2: GeoJSON only, so a Shapefile or a CSV is an error; 5.1 3.1.1: the CSV is the form of phase 1 only; a dBÜ photo is a JPEG (6.0 2.4.2) |
-| `ExtraFile` | Fehler | Hinweis | 5.1 1.2: "In diesem Archiv dürfen sich keine weiteren Dateien befinden"; 6.0 has no such rule. One finding names the files (`.cpg`, `.qmd`, `.sbn`, `.shp.xml`), another the macOS copies (`__MACOSX`, `._*`). A `.cpg` is still used to read the text |
+| `ExtraFile` | Fehler | Hinweis | 5.1 1.2: "In diesem Archiv dürfen sich keine weiteren Dateien befinden"; 6.0 has no such rule. One finding names the files (`.cpg`, `.qmd`, `.sbn`, `.shp.xml`), another the macOS copies (`__MACOSX`, `._*`). A `.cpg` is still used to read the text. A Hinweis for the files a GIS keeps beside Shapefiles that are not packed yet |
+| `NotPacked` | Hinweis | – | 5.1 1.2: Shapefiles are submitted in one ZIP archive. Parts given as separate files, such as the export folder, are checked all the same |
 | `PartMissing` | Fehler | – | 5.1 1.2: a Shapefile is SHP, SHX, DBF and PRJ |
-| `Unreadable` | Fehler | Fehler | the file cannot be read as the format it claims |
+| `Unreadable` | Fehler | Fehler | the file cannot be read as the format it claims, or its bytes do not match the checksum of the ZIP archive |
 | `WrongCrs` | Fehler | Fehler | ETRS89, EPSG:4258 (5.1 1.2); WGS84, EPSG:4326 (6.0 2.2) |
 | `CrsNotStated` | Hinweis | Hinweis | no PRJ or `crs`: the system cannot be confirmed. GeoJSON in 6.0 is WGS84 by definition; a 5.1 GeoJSON without `crs` is WGS84 by RFC 7946 and named so. In 6.0 only a point cloud that states no system |
 | `OutsideGermany` | Fehler / Hinweis | Fehler / Hinweis | a Fehler when positions are no degrees (nearly always metres: not the required system); a Hinweis for degrees outside Germany |
@@ -37,11 +38,12 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 | `DuplicateLayer` | Fehler | Fehler | one file per layer |
 | `LayerMissing` | Fehler | Fehler | a layer required in the phase: see [Editions](@/docs/editions.md) |
 | `FieldMissing` | Fehler | Fehler | the tables mark the field for the phase |
-| `FieldEmpty` | Hinweis | Hinweis | empty only "in Ausnahmefällen" (5.1 1.2, 6.0 2.2) |
-| `WrongType` | Fehler | Fehler | the type the table gives: text in a number field, a fraction in a whole-number field, a number in a text field (a `plz` as a number loses its leading zero) |
+| `FieldEmpty` | Hinweis | Hinweis | empty only "in Ausnahmefällen" (5.1 1.2, 6.0 2.2). Not for the `uuid` of an address, which may be left out: the platform gives one |
+| `WrongType` | Fehler | Fehler | the type the table gives: text in a number field, a fraction in a whole-number field, a number in a text field (a `plz` as a number loses its leading zero), true or false in either |
+| `NegativeValue` | Hinweis | Hinweis | a count or a length below zero |
 | `ValueNotAllowed` | Fehler | Fehler | the values the table lists |
 | `ExplanationMissing` | Fehler | Fehler | *Sonstige* (99) needs the field that says what it is; the other conditional fields of [Editions](@/docs/editions.md#conditional-fields) |
-| `DuplicateId` | Fehler | Fehler | each object has its own id (5.1 3.2, 6.0 2.5.2) |
+| `DuplicateId` | Fehler | Fehler | each object has its own id (5.1 3.2, 6.0 2.5.2). One finding per layer names the objects |
 
 ## References
 
@@ -54,8 +56,9 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 | `NotInProjectArea` | – | Hinweis | the `uuid` of an HÜP/ApL or end user is no address of 4.1 |
 | `CableInTrenchAndDuct` | – | Hinweis | a connection in both 4.7 Trasse_Verbindung and 4.12 Verbindung_Leerrohr: 4.7 "ist nicht für Kabel zu verwenden, die innerhalb eines Leerrohres geführt werden" (2.5.4); a cable may run partly in a duct |
 | `IdGone` | Hinweis | Hinweis | an id of the previous submission is gone: ids stay for the same object (5.1 3.2, 6.0 2.3). Only with a previous submission |
-| `IdChanged` | Hinweis | Hinweis | an object of the previous submission at the same place under another id: the old and the new id. Paired only when one object each stands there |
-| `NoConnectionPoint` | – | Hinweis | an address of 4.1 that no HÜP/ApL (4.4, art 16) names by `uuid`, in phases 2 and 4 |
+| `IdChanged` | Hinweis | Hinweis | an object of the previous submission at the same place under another id: one finding per layer with the old and the new ids. Paired only when one object each stands there; an object that keeps its id may move |
+| `NoConnectionPoint` | – | Hinweis | an address of 4.1 that no HÜP/ApL (4.2, art 16) names by `uuid`, in phases 2 and 4 |
+| `NotFed` | Hinweis | Hinweis | an HÜP/ApL (art 16) that nothing feeds, in phase 4: `id_tech` is -1 where the distributor is expected (5.1 checklist); no row of 4.3 names it (6.0 2.5.3) |
 
 ## Geometry
 
@@ -66,7 +69,8 @@ by 6.0; a warning never makes the command line fail. *Rule* is the name in the J
 | `InvalidGeometry` | Fehler | Fehler | invalid geometries are not accepted, such as a line of one point (6.0 2.2) |
 | `LengthTooShort` | Fehler for `lae_kabel`, Hinweis for `lae_lr` × `anzahl` | Hinweis for `lae_kabel`, `lae_mit` | a length given is at least the line drawn: 5.1 says `lae_kabel` is the cable's length; the rest the text implies (1 % and 1 m allowed for rounding) |
 | `ReserveTooLarge` | Fehler | Fehler | a reserve (`lr_reserv`, `f_a_reserv`) cannot exceed what is there |
-| `LooseEnd` | Hinweis | Hinweis | a line ends neither at a site of Bauten und Netztechnik nor at another line of its layer (checklist) |
+| `FibreCount` | Hinweis | Hinweis | `anzahl_f_a` is no multiple of the fibres `verb_art` names, such as 100 fibres for a cable of 144. A multiple fits: a line may stand for several cables |
+| `LooseEnd` | Hinweis | Hinweis | a line ends neither at a site of Bauten und Netztechnik nor on another line of its layer, at a vertex or between two (checklist). The parts of one line may meet each other |
 | `HousingMissing` | Hinweis | – | a distributor (art 11–14) without a housing (art 30) at the same place (checklist) |
 | `SeveralConnectionPoints` | Hinweis | Hinweis | several HÜP/ApL (art 16) at the same place (checklist). One finding per site |
 | `NotAlongRoute` | Hinweis | – | a connection along no duct or trench, or a duct along no trench: an offset between the layers (checklist) |
@@ -79,6 +83,7 @@ do. Lengths are measured on the GRS 80 ellipsoid. Findings about a place (`Loose
 `SeveralConnectionPoints`, `NotAlongRoute`, `NoDuct`, `TrenchOverExistingDuct`, `OutsideGermany`) show in the text
 where they are: the loose end, the point, where the line leaves its route. The JSON and the
 [findings GeoJSON](@/docs/command-line.md#findings-in-a-gis) carry the position of every object with a geometry.
+
 ## Digital construction supervision
 
 In 6.0 phase 3 the plan is not updated; the delivery of the digital construction supervision (dBÜ, 2.4) is checked

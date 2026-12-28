@@ -1,6 +1,6 @@
 +++
 title = "Getting started"
-description = "Check a network plan in the browser, on the command line or from Rust, and read the report."
+description = "Check a network plan in the browser, on the command line, from Python or from Rust, and read the report."
 weight = 10
 
 [extra]
@@ -10,7 +10,8 @@ search_title = "Getting started: check a GIS-NB network plan"
 ## In the browser
 
 Open the [checker](@/checker-en.md) ([Deutsch](@/checker.md)), choose the edition your funding decision names and the
-phase, and drop the ZIP or the GeoJSON files. The report appears below; *Report as JSON* saves it, *Findings as
+phase, and drop the ZIP, the GeoJSON files or the folder your GIS exported. The report appears below, with a map of the
+plan and its findings; *Report as JSON* saves it, *Findings as
 GeoJSON* saves the findings as points to lay over the plan in QGIS. The files stay in your browser.
 
 ## On the command line
@@ -32,6 +33,14 @@ broken) before *Hinweis* (what reviewers ask about), then the layer by section a
 the objects, counted from 1, with their ids; for a loose line end or another place, also its position. The exit status
 is 1 when there is a *Fehler*. `--format geojson` writes the findings for a GIS. Every option:
 [Command line](@/docs/command-line.md).
+
+## From Python
+
+```sh
+pip install fibreplan
+```
+
+One function, typed findings: [Python](@/docs/python.md).
 
 ## From Rust
 
@@ -57,7 +66,7 @@ let points = report.to_geojson(Lang::De); // the findings as points, each at `Fe
 ```
 
 [`Plan::add`](https://docs.rs/fibreplan/latest/fibreplan/struct.Plan.html#method.add) takes a file name and its bytes
-and reads a ZIP or GeoJSON, so a plan can be put together from an upload of several files. The library does no I/O
+and reads a ZIP, GeoJSON or the parts of a Shapefile, so a plan can be put together from an upload of several files. The library does no I/O
 and builds for `wasm32-unknown-unknown`: it is what the checker runs.
 
 To compare with the previous submission, `compare(&previous, &plan, edition)` returns a warning for every id that

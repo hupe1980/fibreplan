@@ -221,7 +221,7 @@ fn vector_data(layer: &Layer, out: &mut Findings) {
         let position = f.geometry.as_ref().and_then(|g| g.coords().next().copied());
         let at = |message: Message| {
             let mut finding = about(&layer.name, message);
-            finding.features = vec![FeatureRef { index: i, id: None, position }];
+            finding.features = vec![FeatureRef { index: layer.record(i), id: None, position }];
             finding
         };
         let value = f.at(accuracy);

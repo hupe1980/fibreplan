@@ -37,7 +37,9 @@ impl Encoding {
             .to_ascii_uppercase();
         match name.as_str() {
             "UTF8" | "65001" => Some(Encoding::Utf8),
-            "1252" | "CP1252" | "WINDOWS1252" | "ANSI1252" | "ANSI" => Some(Encoding::Windows1252),
+            "1252" | "CP1252" | "WINDOWS1252" | "ANSI1252" | "OEM1252" | "ANSI" => {
+                Some(Encoding::Windows1252)
+            }
             "88591" | "ISO88591" | "LATIN1" | "28591" => Some(Encoding::Latin1),
             _ => None,
         }
@@ -71,6 +73,14 @@ pub(crate) fn shapefile(
         ));
     }
     let fields: Arc<[String]> = table.fields.into();
+    let deleted = table
+        .records
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.is_none())
+        .enumerate()
+        .map(|(before, (record, _))| record - before)
+        .collect();
     let features = shapes
         .into_iter()
         .zip(table.records)
@@ -82,7 +92,7 @@ pub(crate) fn shapefile(
         Some(prj) => prj_crs(&String::from_utf8_lossy(prj)),
         None => Crs::Unstated,
     };
-    Ok(Layer::new(name, Format::Shapefile, crs, fields, features))
+    Ok(Layer { deleted, ..Layer::new(name, Format::Shapefile, crs, fields, features) })
 }
 
 /// The coordinate system of a projection file (WKT).
@@ -131,6 +141,7 @@ mod tests {
     fn code_pages() {
         assert_eq!(Encoding::from_cpg(b"UTF-8\r\n"), Some(Encoding::Utf8));
         assert_eq!(Encoding::from_cpg(b"1252"), Some(Encoding::Windows1252));
+        assert_eq!(Encoding::from_cpg(b"OEM 1252"), Some(Encoding::Windows1252), "as OpenJUMP writes it");
         assert_eq!(Encoding::from_cpg(b"ISO-8859-1"), Some(Encoding::Latin1));
         assert_eq!(Encoding::from_cpg(b"Big5"), None);
         assert_eq!(Encoding::Latin1.decode(b"\x80"), "\u{80}");

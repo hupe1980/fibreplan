@@ -15,6 +15,7 @@ pub(crate) struct Entry {
     start: usize,
     compressed: usize,
     size: usize,
+    crc: u32,
 }
 
 /// What may still be unpacked from an archive.
@@ -37,6 +38,48 @@ impl Budget {
         self.exhausted = true;
         Error::from(Message::new(Key::ZipTooLarge).with("limit", Arg::Bytes(self.limit as u64)))
     }
+}
+
+/// CRC-32 as ZIP uses it (polynomial 0xEDB88320), eight bytes at a time.
+fn crc32(data: &[u8]) -> u32 {
+    const TABLES: [[u32; 256]; 8] = {
+        let mut t = [[0u32; 256]; 8];
+        let mut i = 0;
+        while i < 256 {
+            let (mut c, mut bit) = (i as u32, 0);
+            while bit < 8 {
+                c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                bit += 1;
+            }
+            t[0][i] = c;
+            i += 1;
+        }
+        let mut i = 256;
+        while i < 8 * 256 {
+            let c = t[i / 256 - 1][i % 256];
+            t[i / 256][i % 256] = (c >> 8) ^ t[0][(c & 0xFF) as usize];
+            i += 1;
+        }
+        t
+    };
+    static T: [[u32; 256]; 8] = TABLES;
+    let mut crc = !0u32;
+    let (chunks, rest) = data.as_chunks::<8>();
+    for c in chunks {
+        let low = (crc ^ u32::from_le_bytes([c[0], c[1], c[2], c[3]])).to_le_bytes();
+        crc = T[7][usize::from(low[0])]
+            ^ T[6][usize::from(low[1])]
+            ^ T[5][usize::from(low[2])]
+            ^ T[4][usize::from(low[3])]
+            ^ T[3][usize::from(c[4])]
+            ^ T[2][usize::from(c[5])]
+            ^ T[1][usize::from(c[6])]
+            ^ T[0][usize::from(c[7])];
+    }
+    for &b in rest {
+        crc = (crc >> 8) ^ T[0][((crc ^ u32::from(b)) & 0xFF) as usize];
+    }
+    !crc
 }
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
@@ -88,6 +131,7 @@ pub(crate) fn entries(b: &[u8]) -> Result<Vec<Entry>, Error> {
         let flags = field16(8)?;
         let method = u16::try_from(field16(10)?).map_err(|_| broken())?;
         let compressed = field32(20)?;
+        let crc = u32_at(b, add(&[at, 16])?).ok_or_else(broken)?;
         let size = field32(24)?;
         let name_len = field16(28)?;
         let extra_len = field16(30)?;
@@ -118,7 +162,7 @@ pub(crate) fn entries(b: &[u8]) -> Result<Vec<Entry>, Error> {
         if add(&[start, compressed])? > b.len() {
             return Err(broken());
         }
-        out.push(Entry { name, method, start, compressed, size });
+        out.push(Entry { name, method, start, compressed, size, crc });
     }
     Ok(out)
 }
@@ -144,6 +188,10 @@ impl Entry {
         if data.len() != self.size {
             return Err(Error::new(Key::ZipLength));
         }
+        // A fuzzer cannot guess a checksum: checked, it would never see what lies behind.
+        if !cfg!(fuzzing) && crc32(&data) != self.crc {
+            return Err(Error::new(Key::ZipChecksum));
+        }
         budget.left -= data.len();
         Ok(data)
     }
@@ -164,7 +212,8 @@ mod tests {
         b.extend_from_slice(b"xy");
         let directory = b.len() as u32;
         b.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-        b.extend_from_slice(&[0; 16]);
+        b.extend_from_slice(&[0; 12]);
+        b.extend_from_slice(&crc32(b"xy").to_le_bytes());
         b.extend_from_slice(&size.to_le_bytes()); // compressed
         b.extend_from_slice(&size.to_le_bytes());
         b.extend_from_slice(&1u16.to_le_bytes());
@@ -178,6 +227,18 @@ mod tests {
         b.extend_from_slice(&directory.to_le_bytes());
         b.extend_from_slice(&[0; 2]);
         b
+    }
+
+    #[test]
+    fn checksums() {
+        assert_eq!(crc32(b""), 0);
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32(b"The quick brown fox jumps over the lazy dog"), 0x414F_A339);
+        let mut b = archive(0, 2);
+        b[31] ^= 1;
+        let entries = entries(&b).unwrap();
+        let error = entries[0].unpack(&b, &mut Budget::new(10)).unwrap_err();
+        assert_eq!(error.message.key(), Key::ZipChecksum);
     }
 
     #[test]

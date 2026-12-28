@@ -101,13 +101,29 @@ pub(super) fn check(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out:
     if layers.contains_key(&Facilities) {
         for kind in [Trenches, Ducts, Connections] {
             if let Some(&layer) = layers.get(&kind) {
-                loose_ends(&At::new(layer, kind, edition), &sites, out);
+                loose_ends(&At::new(layer, kind, edition), &sites, BUDGET, out);
             }
         }
     }
     if edition == Edition::V5_1 {
         along_routes(layers, BUDGET, out);
     }
+}
+
+/// The fibres of one cable of a `verb_art`, as both editions list them.
+fn fibres(verb_art: i64) -> Option<i64> {
+    Some(match verb_art {
+        5 => 6,
+        6 => 12,
+        7 => 24,
+        8 => 48,
+        9 => 72,
+        10 => 96,
+        11 => 144,
+        12 => 288,
+        13 => 576,
+        _ => return None,
+    })
 }
 
 fn lengths(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out: &mut Findings) {
@@ -128,6 +144,15 @@ fn lengths(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, out: &mut Fin
                     Some(i),
                     Message::new(Key::ReserveTooLargeFibres).int("reserve", reserve).int("all", all),
                 ));
+            }
+            // A line may stand for several cables, so a multiple fits. A count below zero is named as such.
+            if let (Some(art), Some(all)) = (integer(f.at(kind)), integer(f.at(all)))
+                && let Some(fibres) = fibres(art)
+                && (all == 0 || all > 0 && all % fibres != 0)
+            {
+                let message =
+                    Message::new(Key::FibreCount).int("all", all).int("art", art).int("fibres", fibres);
+                out.push(at.finding(Some("anzahl_f_a"), Some(i), message));
             }
         }
     }
@@ -177,7 +202,8 @@ fn too_short(
 ) {
     let Some(given) = given else { return };
     let expected = drawn * times as f64;
-    if drawn == 0.0 || given >= expected * 0.99 - 1.0 {
+    // Below zero has a finding of its own.
+    if drawn == 0.0 || given < 0.0 || given >= expected * 0.99 - 1.0 {
         return;
     }
     let message = if times > 1 {
@@ -190,26 +216,52 @@ fn too_short(
     out.push(if field == "lae_kabel" && at.edition == Edition::V5_1 { finding } else { finding.warning() });
 }
 
-fn loose_ends(at: &At<'_>, sites: &Grid<()>, out: &mut Findings) {
-    let mut vertices: Grid<usize> = Grid::new();
-    for (i, f) in at.layer.features.iter().enumerate() {
-        for c in lines(f).iter().flatten() {
-            vertices.insert(*c, i);
+/// A line end is fine at a site, or on another line of the layer or another part of its own. Nearly every end lies on
+/// a vertex, which the grid finds; only the rest is measured against the lines between the vertices.
+fn loose_ends(at: &At<'_>, sites: &Grid<()>, budget: Budget, out: &mut Findings) {
+    let parts = || {
+        let features = at.layer.features.iter().enumerate();
+        features.flat_map(|(i, f)| lines(f).iter().enumerate().map(move |(part, line)| ((i, part), line)))
+    };
+    let mut vertices: Grid<(usize, usize)> = Grid::new();
+    for (tag, line) in parts() {
+        for c in line {
+            vertices.insert(*c, tag);
         }
     }
-    for (i, f) in at.layer.features.iter().enumerate() {
+    let mut open = Vec::new();
+    for (tag, line) in parts() {
+        let (Some(&first), Some(&last)) = (line.first(), line.last()) else { continue };
         // A closed line has no end.
-        let ends = lines(f)
-            .iter()
-            .filter_map(|part| Some([*part.first()?, *part.last()?]))
-            .filter(|[first, last]| first != last)
-            .flatten();
-        // Each loose end is named with its position, so findings of trench, duct and cable at one place match.
-        for end in ends {
-            let at_site = sites.near(end, SAME_PLACE).next().is_some();
-            let at_line = vertices.near(end, SAME_PLACE).any(|&j| j != i);
-            if !at_site && !at_line {
-                out.push(at.finding_at(i, end, Message::new(Key::LooseEnd)));
+        if first == last {
+            continue;
+        }
+        for end in [first, last] {
+            if sites.near(end, SAME_PLACE).next().is_none()
+                && !vertices.near(end, SAME_PLACE).any(|&other| other != tag)
+            {
+                open.push((tag, end));
+            }
+        }
+    }
+    if open.is_empty() {
+        return;
+    }
+    let skipped = || at.finding(None, None, Message::new(Key::CheckSkippedEnds));
+    let mut index = Segments::new(budget.pieces);
+    if !parts().all(|(tag, line)| index.insert(line, tag)) {
+        out.push(skipped());
+        return;
+    }
+    let mut work = budget.work;
+    for (tag, end) in open {
+        match index.covers(end, SAME_PLACE, &mut work, |other| other != tag) {
+            Some(true) => {}
+            // Each loose end is named with its position, so findings of trench, duct and cable at one place match.
+            Some(false) => out.push(at.finding_at(tag.0, end, Message::new(Key::LooseEnd))),
+            None => {
+                out.push(skipped());
+                return;
             }
         }
     }
@@ -437,5 +489,17 @@ mod tests {
             found(Budget { pieces: BUDGET.pieces, work: 3 }),
             [(Rule::CheckSkipped, unfinished.to_string())]
         );
+    }
+
+    #[test]
+    fn line_ends_over_budget_are_named() {
+        let trenches = layer("Trassenbau", "trassenb", &[[(9.5, 51.0), (9.51, 51.0)]]);
+        let keys = |budget| {
+            let mut out = Findings::new();
+            loose_ends(&At::new(&trenches, Trenches, Edition::V5_1), &Grid::new(), budget, &mut out);
+            out.list.iter().map(|f| (f.message.key(), f.features.len())).collect::<Vec<_>>()
+        };
+        assert_eq!(keys(BUDGET), [(Key::LooseEnd, 2)]);
+        assert_eq!(keys(Budget { pieces: 5, work: BUDGET.work }), [(Key::CheckSkippedEnds, 0)]);
     }
 }

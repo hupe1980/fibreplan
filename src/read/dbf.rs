@@ -83,7 +83,7 @@ fn value(kind: u8, raw: &[u8], encoding: Encoding) -> Value {
                 Value::Null
             } else if let Ok(i) = t.parse::<i64>() {
                 Value::Integer(i)
-            } else if let Ok(f) = t.parse::<f64>() {
+            } else if let Some(f) = t.parse::<f64>().ok().filter(|f| f.is_finite()) {
                 // "12.00" in an N(11,2) field is still a whole number for a field like lr_anzahl.
                 Value::Float(f)
             } else {
@@ -91,8 +91,8 @@ fn value(kind: u8, raw: &[u8], encoding: Encoding) -> Value {
             }
         }
         b'L' => match t {
-            "T" | "t" | "Y" | "y" => Value::Integer(1),
-            "F" | "f" | "N" | "n" => Value::Integer(0),
+            "T" | "t" | "Y" | "y" => Value::Bool(true),
+            "F" | "f" | "N" | "n" => Value::Bool(false),
             _ => Value::Null,
         },
         _ if t.is_empty() => Value::Null,
@@ -110,5 +110,14 @@ mod tests {
         assert_eq!(value(b'+', &12i32.to_le_bytes(), Encoding::Guess), Value::Integer(12));
         assert_eq!(value(b'O', &2.5f64.to_le_bytes(), Encoding::Guess), Value::Float(2.5));
         assert_eq!(value(b'Y', &25_000i64.to_le_bytes(), Encoding::Guess), Value::Float(2.5));
+    }
+
+    #[test]
+    fn words_are_no_numbers_and_truth_is_no_count() {
+        assert_eq!(value(b'N', b"  nan", Encoding::Guess), Value::text("nan"));
+        assert_eq!(value(b'N', b"  inf", Encoding::Guess), Value::text("inf"));
+        assert_eq!(value(b'N', b" 1.50", Encoding::Guess), Value::Float(1.5));
+        assert_eq!(value(b'L', b"T", Encoding::Guess), Value::Bool(true));
+        assert_eq!(value(b'L', b"?", Encoding::Guess), Value::Null);
     }
 }

@@ -4,7 +4,7 @@ export RUSTFLAGS := "-D warnings"
 default: ci
 
 # Everything CI gates on, runnable locally (the fuzz job aside: `just fuzz`).
-ci: test lint wasm site deny msrv package
+ci: test lint wasm site deny msrv package python
 
 test:
     cargo test --workspace
@@ -30,14 +30,13 @@ site: wasm
 serve: wasm
     zola --root site serve
 
-# Every reader under cargo-fuzz for `secs` seconds each, seeded with the test plans. Needs nightly.
+# Every reader under cargo-fuzz for `secs` seconds, side by side, seeded with the test plans. Needs nightly.
 fuzz secs="60":
-    mkdir -p fuzz/corpus/zip fuzz/corpus/geojson fuzz/corpus/shapefile fuzz/corpus/delivery
-    cp tests/data/*.zip fuzz/corpus/zip/
-    cp tests/data/*.geojson fuzz/corpus/geojson/
-    unzip -oq tests/data/plan-6.0.zip -d fuzz/corpus/geojson
-    i=0; for f in tests/data/delivery/scan.las tests/data/delivery/photo-01.jpg tests/data/delivery/scan.obj tests/data/delivery/scan.mtl tests/data/delivery/trajectory.csv tests/data/addresses.csv; do { printf "\\$(printf %o $i)"; cat "$f"; } > fuzz/corpus/delivery/$i; i=$((i + 1)); done
-    for target in zip geojson shapefile delivery; do RUSTFLAGS= cargo +nightly fuzz run "$target" -- -max_total_time={{secs}}; done
+    tools/fuzz.sh {{secs}}
+
+# The Python package: built, linted, type-checked, tested. Needs uv.
+python:
+    tools/python-check.sh
 
 # The page of every message key, written again from the test that provokes each one.
 keys:

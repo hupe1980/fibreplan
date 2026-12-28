@@ -1,10 +1,10 @@
 +++
 title = "Editions"
-description = "The layers of GIS-NB 5.1 and 6.0, their fields, and the phases each one is required in."
+description = "The layers of the GIS-Nebenbestimmungen 5.1 and 6.0, their fields, the phases each is required in, format, coordinate system and size limit."
 weight = 20
 
 [extra]
-search_title = "GIS-Nebenbestimmungen 5.1 and 6.0: layers, fields and phases"
+search_title = "GIS-NB 5.1 and 6.0: layers, fields, phases"
 +++
 
 A network plan is a set of layers: the addresses of the project area, the sites of buildings and network equipment,

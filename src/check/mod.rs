@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use crate::geo;
-use crate::plan::{Coord, Crs, Feature, Format, Geometry, Layer, Plan, Value};
+use crate::plan::{Coord, Crs, Feature, Format, Geometry, Layer, Plan, Value, file_name};
 use crate::spec::{Edition, FieldType, LayerKind, Need, Phase, Shape};
 
 mod counts;
@@ -63,6 +63,8 @@ pub enum Rule {
     /// The archive holds files that are part of no layer, a `.cpg` among them: an error in 5.1 (1.2), a warning in
     /// 6.0. One finding names them all.
     ExtraFile,
+    /// Shapefiles given as separate files, checked as if packed: they are submitted as one ZIP (5.1 1.2). Warning.
+    NotPacked,
     /// A Shapefile lacks one of SHP, SHX, DBF and PRJ.
     PartMissing,
     /// A layer cannot be read.
@@ -88,6 +90,8 @@ pub enum Rule {
     FieldEmpty,
     /// A value of the wrong type: text in a number field, or a number in a text field.
     WrongType,
+    /// A count or length below zero. Warning.
+    NegativeValue,
     /// A value the field does not allow.
     ValueNotAllowed,
     /// "Sonstige" without the explanation that must go with it.
@@ -101,6 +105,8 @@ pub enum Rule {
     /// References that lead in a circle: who feeds whom, which duct lies in which. An error in 6.0, which asks for a
     /// clear direction (2.5.3, 2.5.4); a warning in 5.1.
     ReferenceCycle,
+    /// An HÜP/ApL that nothing feeds: `id_tech` -1 (5.1), no row of 4.3 (6.0 2.5.3), in phase 4. Warning.
+    NotFed,
     /// A connection or duct that no auxiliary table places in a duct or trench (6.0). Warning.
     NotAssigned,
     /// A `uuid` that is no address of the project area (6.0). Warning.
@@ -115,9 +121,12 @@ pub enum Rule {
     InvalidGeometry,
     /// A given length shorter than the line drawn: `lae_kabel` (an error in 5.1), `lae_lr` and `lae_mit` (warnings).
     LengthTooShort,
+    /// `anzahl_f_a` is no multiple of the fibres `verb_art` names. Warning.
+    FibreCount,
     /// More reserve than there is: `lr_reserv` or `f_a_reserv`.
     ReserveTooLarge,
-    /// A line end that touches neither a point of Bauten und Netztechnik nor another line of its layer. Warning.
+    /// A line end that touches neither a point of Bauten und Netztechnik nor another line of its layer, at a vertex or
+    /// between two. Warning.
     LooseEnd,
     /// A network distributor without a housing (art 30) at the same place (5.1). Warning.
     HousingMissing,
@@ -133,7 +142,8 @@ pub enum Rule {
     CheckSkipped,
     /// An id of the previous submission is gone. Warning.
     IdGone,
-    /// An object of the previous submission is at the same place under another id (6.0 2.3, 2.5.2). Warning.
+    /// Objects of the previous submission are at the same place under another id (6.0 2.3, 2.5.2): one finding per
+    /// layer. Warning.
     IdChanged,
     /// A required file of the dBÜ delivery is missing, or a file the mesh names (6.0 2.4.2).
     FileMissing,
@@ -180,6 +190,10 @@ impl Rule {
             | NoDuct
             | TrenchOverExistingDuct
             | CheckSkipped
+            | NotPacked
+            | NegativeValue
+            | NotFed
+            | FibreCount
             | IdGone
             | IdChanged
             | FewPhotos
@@ -212,7 +226,7 @@ impl Rule {
 /// A feature a finding names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FeatureRef {
-    /// The position in the layer, counted from 0.
+    /// The record number in the file, counted from 0 as a GIS does: a record the DBF marks as deleted counts too.
     pub index: usize,
     /// The value of the layer's id field (`id`, `b_n_id`, `uuid` …), if it has one.
     pub id: Option<String>,
@@ -429,6 +443,9 @@ impl Report {
     }
 }
 
+/// How many findings of one key, layer and field the text report writes out.
+const SHOWN_OF_A_KIND: usize = 10;
+
 struct Text<'a> {
     report: &'a Report,
     lang: Lang,
@@ -440,8 +457,28 @@ impl fmt::Display for Text<'_> {
         if let Some(line) = self.report.counts.line(self.lang) {
             writeln!(f, "{line}")?;
         }
+        // A mistake made in every object would bury the others: ten of a kind are written, the rest counted.
+        let kind = |f: &'_ Finding| (f.message.key(), f.kind, f.layer.clone(), f.field.clone());
+        let mut left: HashMap<_, usize> = HashMap::new();
         for finding in &self.report.findings {
-            writeln!(f, "{}", finding.display(self.lang))?;
+            *left.entry(kind(finding)).or_default() += 1;
+        }
+        let mut written: HashMap<_, usize> = HashMap::new();
+        for finding in &self.report.findings {
+            let kind = kind(finding);
+            let total = left.get(&kind).copied().unwrap_or_default();
+            let n = written.entry(kind).or_default();
+            *n += 1;
+            if *n <= SHOWN_OF_A_KIND {
+                writeln!(f, "{}", finding.display(self.lang))?;
+            }
+            if *n == SHOWN_OF_A_KIND && total > SHOWN_OF_A_KIND {
+                let rest = total - SHOWN_OF_A_KIND;
+                match self.lang {
+                    Lang::De => writeln!(f, "  … und {rest} weitere dieser Art (alle im JSON-Bericht)")?,
+                    Lang::En => writeln!(f, "  … and {rest} more of this kind (all in the JSON report)")?,
+                }
+            }
         }
         Ok(())
     }
@@ -454,8 +491,8 @@ impl fmt::Display for Report {
     }
 }
 
-/// What findings that are merged share: rule, layer kind and file, field and message (as German text).
-type MergeKey = (Rule, Option<LayerKind>, Option<String>, Option<String>, String);
+/// What findings that are merged share: key, layer kind and file, field, and the values of the message.
+type MergeKey = (Key, Option<LayerKind>, Option<String>, Option<String>, String);
 
 /// Merges findings that differ only in their features, unless a finding is one cause of its own.
 struct Findings {
@@ -469,13 +506,15 @@ impl Findings {
     }
 
     fn push(&mut self, finding: Finding) {
-        let key = (
-            finding.rule,
-            finding.kind,
-            finding.layer.clone(),
-            finding.field.clone(),
-            finding.message.text(Lang::De),
-        );
+        let values = match finding.message.values() {
+            [] => String::new(),
+            // Lengths as the text shows them: findings that read the same are one.
+            values => values.iter().fold(String::new(), |key, (name, value)| match value {
+                Arg::Metres(n) => format!("{key}{name}{n:.1};"),
+                value => format!("{key}{name}{value:?};"),
+            }),
+        };
+        let key = (finding.message.key(), finding.kind, finding.layer.clone(), finding.field.clone(), values);
         match self.index.get(&key) {
             Some(&i) => self.list[i].features.extend(finding.features),
             None => {
@@ -549,7 +588,7 @@ impl<'a> At<'a> {
             .and_then(id_key);
         let position = position
             .or_else(|| feature.and_then(|f| f.geometry.as_ref()).and_then(|g| g.coords().next().copied()));
-        FeatureRef { index, id, position }
+        FeatureRef { index: self.layer.record(index), id, position }
     }
 
     fn column(&self, field: &str) -> Option<usize> {
@@ -606,6 +645,7 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
     for finding in extra_files(plan, edition) {
         out.push(finding);
     }
+    let mut unread: Vec<LayerKind> = Vec::new();
     for note in &plan.notes {
         // 6.0 allows no Shapefile at all: its parts are not counted.
         if edition == Edition::V6_0 && note.rule == Rule::PartMissing {
@@ -613,7 +653,28 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
         }
         let mut note = note.clone();
         note.severity = note.rule.severity(edition);
+        // A layer that is there but cannot be read is named once, not missing as well.
+        unread.extend(note.layer.as_deref().and_then(|l| LayerKind::named(edition, file_name(l))));
         out.push(note);
+    }
+    if !plan.sidecars.is_empty() {
+        let files = Arg::Names(plan.sidecars.clone());
+        out.push(Finding::new(Message::new(Key::ExtraFileLoose).with("files", files)).warning());
+    }
+    // 6.0 allows no Shapefile, packed or not: `WrongFormat` says so per layer.
+    if edition == Edition::V5_1 && !plan.loose.is_empty() {
+        out.push(Finding::new(Message::new(Key::NotPacked)).warning());
+        for (path, loose) in &plan.loose {
+            let missing = loose.missing();
+            if !missing.is_empty() {
+                let name = file_name(path);
+                let mut finding =
+                    Finding::new(Message::new(Key::PartMissing).with("parts", Arg::Names(missing)));
+                finding.layer = Some(name.to_string());
+                unread.extend(LayerKind::named(edition, name));
+                out.push(finding);
+            }
+        }
     }
     if plan.size > edition.max_size() {
         out.push(Finding::new(
@@ -640,7 +701,7 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
                 .warning(),
             );
             // What the edition requires is still missing; the layers of the other edition are not checked.
-            missing_layers(&BTreeMap::new(), edition, phase, &mut out);
+            missing_layers(&[], edition, phase, &mut out);
             return out.into_report(edition, phase);
         }
     }
@@ -677,8 +738,9 @@ pub fn check(plan: &Plan, edition: Edition, phase: Phase) -> Report {
         layers.insert(kind, layer);
         check_layer(&at, phase, &mut out);
     }
-    missing_layers(&layers, edition, phase, &mut out);
-    relations::check(&layers, edition, &mut out);
+    unread.extend(layers.keys());
+    missing_layers(&unread, edition, phase, &mut out);
+    relations::check(&layers, edition, phase, &mut out);
     network::check(&layers, edition, &mut out);
     counts::without_connection_point(&layers, edition, phase, &mut out);
     let mut report = out.into_report(edition, phase);
@@ -706,9 +768,9 @@ fn extra_files(plan: &Plan, edition: Edition) -> Vec<Finding> {
     out
 }
 
-fn missing_layers(layers: &BTreeMap<LayerKind, &Layer>, edition: Edition, phase: Phase, out: &mut Findings) {
+fn missing_layers(present: &[LayerKind], edition: Edition, phase: Phase, out: &mut Findings) {
     for &kind in edition.kinds() {
-        if kind.required_in(edition, phase) && !layers.contains_key(&kind) {
+        if kind.required_in(edition, phase) && !present.contains(&kind) {
             let mut finding = Finding::new(Message::new(Key::LayerMissing).with("phase", Arg::Phase(phase)));
             finding.kind = Some(kind);
             finding.section = kind.section(edition);
@@ -750,8 +812,8 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
 
     let fields = kind.fields(edition);
     // GeoJSON names its fields only in its features: an empty one cannot lack any, and a writer that leaves out null
-    // values drops a conditional field from every feature where it does not apply.
-    let schema = layer.format == Format::Shapefile;
+    // values drops a conditional field from every feature where it does not apply. A DBF and a CSV name them once.
+    let schema = layer.format != Format::GeoJson;
     let knows_fields = schema || !layer.features.is_empty();
     let conditional =
         |need: Need| matches!(need, Need::If { .. } | Need::Unless { .. } | Need::Explains { .. });
@@ -822,6 +884,7 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
                 }
                 continue;
             }
+            let quantity = field.is_quantity();
             match field.field_type {
                 FieldType::Integer => match integer(value) {
                     None => {
@@ -834,25 +897,29 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
                             Message::new(Key::ValueNotAllowed).int("value", v),
                         ))
                     }
+                    Some(v) if v < 0 && quantity => out.push(negative(at, field.name, i, v as f64)),
                     Some(_) => {}
                 },
-                FieldType::Float => {
-                    if value.as_number().is_none() {
-                        out.push(at.finding(Some(field.name), Some(i), Message::new(Key::WrongTypeNumber)));
+                FieldType::Float => match value.as_number() {
+                    None => {
+                        out.push(at.finding(Some(field.name), Some(i), Message::new(Key::WrongTypeNumber)))
                     }
-                }
+                    Some(v) if v < 0.0 && quantity => out.push(negative(at, field.name, i, v)),
+                    Some(_) => {}
+                },
                 FieldType::Text => {
-                    if value.as_text().is_none() {
-                        out.push(at.finding(Some(field.name), Some(i), Message::new(Key::WrongTypeText)));
-                    }
+                    let key = match value {
+                        Value::Text(_) => continue,
+                        Value::Bool(_) => Key::WrongTypeTextBool,
+                        _ => Key::WrongTypeText,
+                    };
+                    out.push(at.finding(Some(field.name), Some(i), Message::new(key)));
                 }
             }
         }
         if let Some(key) = id_key(feature.at(id_column)) {
             let id_field = kind.id_field(edition);
-            let message = Message::new(Key::DuplicateId)
-                .text_value("field", id_field.unwrap_or("id"))
-                .text_value("id", &key);
+            let message = Message::new(Key::DuplicateId).text_value("field", id_field.unwrap_or("id"));
             match ids.get_mut(&key) {
                 Some((first, seen)) => {
                     if !*seen {
@@ -867,6 +934,10 @@ fn check_layer(at: &At<'_>, phase: Phase, out: &mut Findings) {
             }
         }
     }
+}
+
+fn negative(at: &At<'_>, field: &str, feature: usize, value: f64) -> Finding {
+    at.finding(Some(field), Some(feature), Message::new(Key::NegativeValue).with("value", Arg::Number(value)))
 }
 
 fn check_geometry(at: &At<'_>, i: usize, feature: &Feature, out: &mut Findings) {

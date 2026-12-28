@@ -1,0 +1,32 @@
+[package]
+name = "fibreplan-python"
+version.workspace = true
+edition = "2024"
+rust-version = "1.88"
+description = "The Python package fibreplan: the crate behind a typed Python module"
+license = "MIT OR Apache-2.0"
+# The PyPI description.
+readme = "README.md"
+publish = false
+
+[lib]
+name = "fibreplan_python"
+crate-type = ["cdylib"]
+# Tested from Python: a test binary would have to link libpython.
+test = false
+doctest = false
+
+[dependencies]
+fibreplan = { path = ".." }
+# abi3: one wheel per platform for every CPython from 3.11.
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"

@@ -72,10 +72,10 @@ fn problem(e: &serde_json::Error) -> Message {
     }
 }
 
-/// The coordinate system a `crs` name stands for.
+/// The coordinate system a `crs` name stands for: `EPSG:4258`, a URN, or the URL of the OGC register.
 fn crs(name: &str) -> Crs {
-    let upper = name.to_ascii_uppercase();
-    let code = upper.rsplit(':').next().unwrap_or("");
+    let upper = name.trim().to_ascii_uppercase();
+    let code = upper.rsplit([':', '/', '#']).next().unwrap_or("");
     match code {
         "4258" => Crs::Etrs89,
         "4326" | "CRS84" => Crs::Wgs84,
@@ -305,7 +305,7 @@ impl<'de> Visitor<'de> for PropertyVisitor {
         d.deserialize_any(self)
     }
     fn visit_bool<E: de::Error>(self, v: bool) -> Result<Property, E> {
-        Ok(Property(Value::Integer(i64::from(v))))
+        Ok(Property(Value::Bool(v)))
     }
     fn visit_i64<E: de::Error>(self, v: i64) -> Result<Property, E> {
         Ok(Property(Value::Integer(v)))
@@ -472,6 +472,10 @@ mod tests {
         assert_eq!(crs("urn:ogc:def:crs:EPSG::4258"), Crs::Etrs89);
         assert_eq!(crs("EPSG:4326"), Crs::Wgs84);
         assert_eq!(crs("urn:ogc:def:crs:OGC:1.3:CRS84"), Crs::Wgs84);
+        assert_eq!(crs("http://www.opengis.net/def/crs/EPSG/0/4258"), Crs::Etrs89);
+        assert_eq!(crs("http://www.opengis.net/def/crs/OGC/1.3/CRS84"), Crs::Wgs84);
+        assert_eq!(crs("http://www.opengis.net/gml/srs/epsg.xml#4326"), Crs::Wgs84);
+        assert_ne!(crs("http://www.opengis.net/def/crs/EPSG/0/25832"), Crs::Wgs84);
         assert_eq!(crs("EPSG:25832"), Crs::Other("EPSG:25832".into()));
     }
 

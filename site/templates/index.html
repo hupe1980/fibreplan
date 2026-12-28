@@ -1,4 +1,4 @@
-{#- The landing page, in English (content/_index.md) and German (content/de.md). Every word comes from the front
+{#- The landing page, in English (content/_index.md) and German (content/deutsch.md). Every word comes from the front
     matter, so both languages share one layout. -#}
 {% extends "base.html" %}
 
@@ -30,9 +30,10 @@
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
       "url": {{ url | json_encode | safe }},
       "downloadUrl": {{ config.extra.crates_io | json_encode | safe }},
+      "sameAs": [{{ config.extra.repository | json_encode | safe }}, {{ config.extra.crates_io | json_encode | safe }}, {{ config.extra.pypi | json_encode | safe }}],
       "codeRepository": {{ config.extra.repository | json_encode | safe }},
       "featureList": [{% for f in d.features %}{{ f.title | json_encode | safe }}{% if not loop.last %}, {% endif %}{% endfor %}],
-      "keywords": "GIS-Nebenbestimmungen, GIS-NB 6.0, GIS-NB 5.1, Gigabitförderung, Netzplan prüfen, Breitbandförderung, Glasfaser, Leerrohre, Hilfstabellen, Verwendungsnachweis, Shapefile, GeoJSON"
+      "keywords": "GIS-Nebenbestimmungen, GIS-NB 6.0, GIS-NB 5.1, dBÜ, Gigabitförderung, Netzplan prüfen, Breitbandförderung, Glasfaser, Leerrohre, Hilfstabellen, Verwendungsnachweis, Shapefile, GeoJSON"
     },
     {
       "@type": "FAQPage",
@@ -61,7 +62,7 @@
       <div class="cta">
         {% for c in d.cta %}<a class="btn{% if loop.first %} btn-primary{% endif %}" href="{% if c.page %}{{ get_url(path=c.page) }}{% else %}{{ c.url }}{% endif %}">{{ c.label }}</a>{% endfor %}
       </div>
-      <pre class="install"><code>cargo install fibreplan</code></pre>
+      <pre class="install"><code>cargo install fibreplan   # or: pip install fibreplan</code></pre>
     </div>
     <figure class="sample" aria-labelledby="sample-caption">
       <figcaption id="sample-caption">{{ d.sample | markdown(inline=true) | safe }}</figcaption>

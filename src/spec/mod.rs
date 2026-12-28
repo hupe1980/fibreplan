@@ -307,6 +307,11 @@ impl LayerKind {
         self.fields(edition).iter().find(|f| f.name == name)
     }
 
+    /// The layer a file name stands for, such as `3.2.2.1 Trassenbau.dbf`, for a file that could not be read.
+    pub(crate) fn named(edition: Edition, file: &str) -> Option<LayerKind> {
+        by_name(edition, &normalise(file))
+    }
+
     /// Recognises a layer in an edition by its fields, then by its name.
     ///
     /// A layer with a field only the other edition has is not recognised: a plan for 5.1 checked as 6.0 is named as
@@ -447,6 +452,13 @@ impl Field {
     /// Whether the table marks the field for this phase.
     pub fn required_in(&self, phase: Phase) -> bool {
         self.phases & phase.bit() != 0
+    }
+
+    /// Whether the field counts or measures something, so a value below zero makes no sense.
+    pub(crate) fn is_quantity(&self) -> bool {
+        const COUNTS: [&str; 6] =
+            ["anzahl", "lr_anzahl", "lr_reserv", "lr_anz_mit", "anzahl_f_a", "f_a_reserv"];
+        COUNTS.contains(&self.name) || self.name.starts_with("lae_")
     }
 
     const fn with(self, need: Need) -> Field {

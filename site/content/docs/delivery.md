@@ -1,10 +1,10 @@
 +++
 title = "Digital construction supervision"
-description = "Check the delivery of the digital construction supervision (dBÜ) of GIS-NB 6.0 in phase 3: point clouds, trajectory, mesh, photos and vector data, from their headers, in moments."
+description = "Check a dBÜ delivery (digital construction supervision, GIS-NB 6.0 phase 3): point cloud, trajectory, mesh, photos and vector data, from their headers."
 weight = 25
 
 [extra]
-search_title = "dBÜ delivery check: point cloud, trajectory, mesh and photos per GIS-Nebenbestimmungen 6.0"
+search_title = "dBÜ delivery check for GIS-NB 6.0, phase 3"
 +++
 
 In edition 6.0 the network plan is not updated in phase 3, the Zwischennachweis. The digital construction supervision

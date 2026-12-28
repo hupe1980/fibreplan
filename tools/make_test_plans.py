@@ -1,6 +1,6 @@
 """Writes the invented test plans in tests/data: a small network that meets edition 5.1 in phase 4, the same
 network for edition 6.0 (GeoJSON in WGS84, with the auxiliary tables), the address list of 5.1 phase 1 as CSV, the
-5.1 plan as QGIS writes it, and the delivery of the digital construction supervision (6.0 2.4) of one 40 m scan.
+5.1 plan as QGIS and OpenJUMP write it, and the delivery of the digital construction supervision (6.0 2.4) of one 40 m scan.
 
 Run with `python3 -I tools/make_test_plans.py`. Only the standard library is used. Every place, name and number is
 invented.
@@ -51,7 +51,7 @@ def dbf(fields, rows):
 
 
 def shp(shape_type, geometries):
-    """Returns (shp, shx). Points are (x, y); lines are lists of (x, y)."""
+    """Returns (shp, shx). Points are (x, y); lines are lists of (x, y), or lists of such parts."""
     records = []
     for geometry in geometries:
         if shape_type in (1, 11):
@@ -60,14 +60,22 @@ def shp(shape_type, geometries):
             if shape_type == 11:
                 content += struct.pack("<dd", 0.0, 0.0)
         else:
-            xs = [p[0] for p in geometry]
-            ys = [p[1] for p in geometry]
-            content = struct.pack("<i4dii", shape_type, min(xs), min(ys), max(xs), max(ys), 1, len(geometry))
-            content += struct.pack("<i", 0)
-            for p in geometry:
+            parts = geometry if isinstance(geometry[0], list) else [geometry]
+            points = [p for part in parts for p in part]
+            xs = [p[0] for p in points]
+            ys = [p[1] for p in points]
+            content = struct.pack("<i4dii", shape_type, min(xs), min(ys), max(xs), max(ys), len(parts), len(points))
+            for i in range(len(parts)):
+                content += struct.pack("<i", sum(len(part) for part in parts[:i]))
+            for p in points:
                 content += struct.pack("<dd", *p)
         records.append(content)
-    coords = [g if shape_type in (1, 11) else p for g in geometries for p in ([g] if shape_type in (1, 11) else g)]
+    coords = []
+    for geometry in geometries:
+        if shape_type in (1, 11):
+            coords.append(geometry)
+        else:
+            coords += [p for part in (geometry if isinstance(geometry[0], list) else [geometry]) for p in part]
     box = (min(c[0] for c in coords), min(c[1] for c in coords), max(c[0] for c in coords), max(c[1] for c in coords))
 
     def header(length_words):
@@ -333,15 +341,49 @@ def addresses_csv():
     return ("\r\n".join(out) + "\r\n").encode("cp1252")
 
 
+def multi(layers=LAYERS):
+    """The layers with lines of two parts that meet at the middle, as an edited line is often saved."""
+    out = {}
+    for name, (shape_type, fields, geometries, rows) in layers.items():
+        if shape_type == 3:
+            geometries = [[[a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)], [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), b]]
+                          for a, b in geometries]
+        out[name] = (shape_type, fields, geometries, rows)
+    return out
+
+
 def qgis():
-    """The 5.1 plan as QGIS writes it through OGR: a .cpg per layer, numbers as Real 24.15, points with Z."""
+    """The 5.1 plan as QGIS 4.4 writes it: a .cpg and a .qmd per layer, points with Z, lines of several parts; from
+    a scratch layer text C 254, whole numbers N 20 and numbers N 24.15."""
     layers = {}
-    for name, (shape_type, fields, geometries, rows) in LAYERS.items():
-        real = [(n, k, 24, 15) if k == "N" and d else (n, k, ln, d) for n, k, ln, d in fields]
+    for name, (shape_type, fields, geometries, rows) in multi().items():
+        width = {("N", True): (24, 15), ("N", False): (20, 0)}
+        real = [(n, k, *width.get((k, d > 0), (254, 0))) for n, k, _, d in fields]
         layers[name] = ({1: 11}.get(shape_type, shape_type), real, geometries, rows)
     entries = list(files(layers=layers))
-    entries += [(f"{name}.cpg", b"UTF-8") for name in LAYERS]
+    for name in LAYERS:
+        entries.append((f"{name}.cpg", b"UTF-8"))
+        entries.append((f"{name}.qmd", b"<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis/>\n"))
     return entries
+
+
+def openjump():
+    """The 5.1 plan as OpenJUMP 2.4 writes it: text as wide as its longest value (at least 1), whole numbers N 12,
+    numbers N 33.16, a .cpg that says "OEM 1252"."""
+    layers = {}
+    for name, (shape_type, fields, geometries, rows) in LAYERS.items():
+        def width(i, kind, decimals):
+            if kind == "N":
+                return (33, 16) if decimals else (12, 0)
+            return max([1] + [len(row[i]) for row in rows if row[i] is not None]), 0
+
+        layers[name] = (shape_type, [(n, k, *width(i, k, d)) for i, (n, k, _, d) in enumerate(fields)], geometries,
+                        rows)
+    # An umlaut in a table written as Windows-1252.
+    shape_type, fields, geometries, rows = layers["3.2.1.1 Bauten und Netztechnik"]
+    rows = [tuple("Gehäuse" if v == "Geh_001" else v for v in row) for row in rows]
+    layers["3.2.1.1 Bauten und Netztechnik"] = (shape_type, fields, geometries, rows)
+    return list(files(layers=layers)) + [(f"{name}.cpg", b"OEM 1252") for name in LAYERS]
 
 
 # The scan of the delivery: 40 m east along the Lindenweg, in ETRS89 / UTM 32N (invented).
@@ -451,6 +493,7 @@ def main():
     write_zip(OUT / "folders.zip", folders())
     (OUT / "addresses.csv").write_bytes(addresses_csv())
     write_zip(OUT / "qgis.zip", qgis())
+    write_zip(OUT / "openjump.zip", openjump())
     (OUT / "delivery").mkdir(exist_ok=True)
     for name, data in delivery().items():
         (OUT / "delivery" / name).write_bytes(data)
